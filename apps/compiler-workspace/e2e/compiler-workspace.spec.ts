@@ -33,7 +33,7 @@ test.describe('Passkey-Protected Compiler Workspace E2E', () => {
     expect(headers['access-control-allow-origin']).toBeUndefined();
 
     // Strict non-wildcard CORS rejects arbitrary origins
-    const preflight = await request.fetch('/compiler/api/compile', {
+    const preflight = await request.fetch('/compiler/api/pipeline/compile', {
       method: 'OPTIONS',
       headers: {
         Origin: 'https://evil.example',
@@ -89,23 +89,27 @@ test.describe('Passkey-Protected Compiler Workspace E2E', () => {
     // Invalid DSL shows safe redacted error banner (no stack trace or absolute path)
     await page.getByLabel('Policy name').fill('Bad Input Test');
     await page.getByLabel('Policy DSL').fill('system("id");');
-    await page.getByRole('button', { name: /Compile & save policy/i }).click();
+    await page.getByRole('button', { name: /Compile policy/i }).click();
     const alertBanner = page.locator('.banner-error[role="alert"]');
     await expect(alertBanner).toBeVisible();
     const alertText = await alertBanner.textContent();
     expect(alertText).not.toMatch(/[A-Z]:\\/);
     expect(alertText).not.toContain('at Function');
 
-    // Compile valid DSL and verify export button works for fresh passkey session
+    // Compile valid DSL 2.0 and verify export button works for fresh passkey session
     await page.getByLabel('Policy name').fill('Enterprise Production Policy');
     await page
       .getByLabel('Policy DSL')
-      .fill('min_length = 14\nmax_length = 64\nrequire_upper = true\nrequire_digit = true');
-    await page.getByRole('button', { name: /Compile & save policy/i }).click();
+      .fill('minLength 14\nmaxLength 64\nrequire uppercase 1\nrequire digit 1');
+    await page.getByRole('button', { name: /Compile policy/i }).click();
 
     await expect(page.locator('.banner-success')).toBeVisible();
     await expect(page.getByText('Enterprise Production Policy')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Download C\+\+ validator/i })).toBeVisible();
+    await expect(
+      page.getByRole('tabpanel', { name: 'Compiler' }).getByRole('button', {
+        name: /Download C\+\+ validator/i,
+      }),
+    ).toBeVisible();
 
     // Sign out revokes session and blocks further workspace loads with same token
     const logoutPromise = page.waitForResponse(
@@ -132,7 +136,7 @@ test.describe('Passkey-Protected Compiler Workspace E2E', () => {
     const fixtures = loadFixtures();
 
     // Stale authTime user can compile, but artifact export-link requires fresh passkey verification
-    const compileResp = await request.post('/compiler/api/compile', {
+    const compileResp = await request.post('/compiler/api/pipeline/compile', {
       headers: {
         Origin: 'http://localhost:3102',
         'Content-Type': 'application/json',
@@ -140,10 +144,10 @@ test.describe('Passkey-Protected Compiler Workspace E2E', () => {
       },
       data: {
         name: 'Stale Session Policy',
-        dslSource: 'min_length = 12\nrequire_lower = true',
+        dslSource: 'minLength 12\nrequire lowercase 1',
       },
     });
-    expect(compileResp.status()).toBe(201);
+    expect(compileResp.status()).toBe(200);
     const compiledJson = (await compileResp.json()) as { artifact: { id: string } };
 
     const staleExport = await request.post(

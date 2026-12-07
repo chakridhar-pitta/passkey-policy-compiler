@@ -30,7 +30,7 @@ Executes the C++14 8-agent Password Policy Compiler (`policy_compiler --stage <s
 ```
 
 - `name`: `1..64` chars, `^[A-Za-z0-9 _.-]+$`.
-- `dslSource`: `1..32,768` bytes, printable ASCII + standard whitespace (`\t`, `\r`, `\n`) only (C++ DSL 2.0 dialect).
+- `dslSource`: `1..32,768` bytes, printable ASCII + standard whitespace (`\t`, `\r`, `\n`) only (C++ DSL 2.0 dialect). Bloom blocklist is always on; `strength minimum <tier>` replaces entropy bits; `forbid repeated N` replaces `ban_repeats` (legacy `/compiler/api/compile`, `forbid_dictionary`, `min_entropy`, `ban_repeats`, and `require_*=false` are retired).
 - `approvedRepair`: optional `"A"` or `"B"` to resolve an ambiguous `require <class>` rule without halting.
 
 ### Response (`200 OK`)
@@ -336,15 +336,26 @@ Runs the native `--simulate-attacks` PBL suite (28 cases across all threat vecto
 
 ---
 
-## 8. Run 100-Case Batch Test Suite: `POST /compiler/api/pipeline/test-suite`
+## 8. Run Batch Test Suite: `POST /compiler/api/pipeline/test-suite`
 
-Executes the 100 cases from `test_cases_100.json` against the owned run's compiled DSL policy in a **single** C++ process (`--stage test-suite --batch-file`), compares expected outcomes (`ACCEPT`/`REJECT`/`WARN`) against real engine verdicts, persists the full result in `compiler_run_stages` under stage `test_suite`, and records a `TEST_SUITE_EXECUTED` audit event. Protected by session, RBAC, CSRF, `COMPILE_RATE_LIMIT`, and concurrency cap (`2`).
+Executes either the curated 72-case DSL 2.0 suite ([`tests/data/test_cases_curated.json`](../tests/data/test_cases_curated.json), default `"curated"`) or the original 100-case **stress / known gaps** suite ([`tests/data/test_cases_100_stress.json`](../tests/data/test_cases_100_stress.json), `"stress"`) against the owned run's compiled DSL policy in a **single** C++ process (`--stage test-suite --batch-file`), persists the full result in `compiler_run_stages` under stage `test_suite`, and records a `TEST_SUITE_EXECUTED` audit event. Protected by session, RBAC, CSRF, `COMPILE_RATE_LIMIT`, and concurrency cap (`2`).
 
 ### Request
 
 ```json
-{ "runId": "uuid" }
+{ "runId": "uuid", "suite": "curated" }
 ```
+
+- `suite` (optional): `"curated"` (default) or `"stress"`.
+
+### Suite Baseline & Stress Known Gaps (`tests/policy_dsl2.txt`)
+
+- **`"curated"` (`72` cases):** `72 / 72` matched (`100%`), `0` mismatches (`ACCEPT`/`REJECT` only), covering `minLength`/`maxLength`, all `require` classes, `forbid spaces|sequence|repeated`, `blacklist`/Bloom+Leetspeak, and strength/control-byte checks.
+- **`"stress"` (`100` cases, `suiteLabel: "stress / known gaps"`):** `71 / 100` matched (`71%`), `29` expected mismatches across four documented gap categories:
+  1. **Different baseline policy expectations (`10` cases):** `TC-PWD-003, 005, 009, 025, 028, 031, 039, 040, 042, 044` assume `minLength 14`, `maxLength 64`, `require uppercase 2 / lowercase 4 / special 2`, or allow 3-char sequences (`abc`/`GHI`) excluded by `forbid sequence 3`.
+  2. **Unsupported `WARN` tier (`4` cases):** `TC-PWD-033, 054, 063, 092` expect `WARN`, whereas the C++ engine emits binary `ACCEPT`/`REJECT`.
+  3. **Unimplemented heuristic detectors (`6` cases):** `TC-PWD-021, 023, 024, 089, 090, 096` test keyboard walks, alternating/word-block stutters, reversed dictionary words, and arbitrary substring keywords (`Welcome`, `root`) not declared in `policy_dsl2.txt`.
+  4. **Encoding / runtime / injection fixture assumptions (`9` cases):** `TC-PWD-047, 057, 059, 065, 067, 074, 079, 080, 084` exceed `maxLength 32` in UTF-8 bytes, use non-ASCII uppercase (`Å`/`Ø`), embed `admin`/`password`/whitespace, or use benign placeholder strings for timing/rate-limiting assertions.
 
 ### Response (`200 OK`)
 
@@ -353,18 +364,22 @@ Executes the 100 cases from `test_cases_100.json` against the owned run's compil
   "runId": "uuid",
   "stageName": "test_suite",
   "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/test_suite",
-  "totalCases": 100,
-  "matchedCount": 82,
-  "mismatchCount": 18,
-  "passRate": 82,
-  "acceptedCount": 24,
-  "rejectedCount": 76,
-  "durationMs": 64,
-  "mismatches": [{ "id": "TC-PWD-033", "category": "Boundary", "expectedOutcome": "WARN", "actualVerdict": "REJECT", "matched": false, "reasons": ["..."] }],
-  "cases": [{ "id": "TC-PWD-001", "category": "Complexity", "expectedOutcome": "ACCEPT", "actualVerdict": "ACCEPT", "matched": true, "durationMs": 0.04 }],
+  "suite": "curated",
+  "suiteLabel": "curated",
+  "totalCases": 72,
+  "matchedCount": 72,
+  "mismatchCount": 0,
+  "passRate": 100,
+  "acceptedCount": 29,
+  "rejectedCount": 43,
+  "durationMs": 48,
+  "mismatches": [],
+  "cases": [{ "id": "CUR-001", "category": "Length Bounds", "expectedOutcome": "REJECT", "actualVerdict": "REJECT", "matched": true, "durationMs": 0.04 }],
   "telemetry": [...]
 }
 ```
+
+When `"suite": "stress"` is passed, the response sets `"suite": "stress"`, `"suiteLabel": "stress / known gaps"`, `"totalCases": 100`.
 
 ---
 

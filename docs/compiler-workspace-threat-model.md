@@ -30,7 +30,7 @@ flowchart LR
    - Artifacts stored in user-scoped directories under `COMPILER_STORAGE_DIR` (`0700` dir / `0600` file, containment-checked via `resolveContainmentPath`), never inside `public/`.
    - Export links use short-lived HMAC-SHA256 signatures bound to `(artifactId, ownerUserId, expiresEpochSeconds)`.
 4. **Compiler Execution Boundary:**
-   - `POST /compiler/api/compile` validates input strictly via Zod + deterministic Policy DSL parser (`compilePolicyDslStrict`) inside the Node.js server process without shell expansion.
+   - `POST /compiler/api/pipeline/compile` validates input strictly via Zod + `validateNativeDslInput` (`<= 32 KB`, printable ASCII) before running the fixed C++ 8-stage pipeline (`Agent 0` input guard -> `Agent 7` audit/test) via non-shell `execFile`.
    - `native-runner.ts` disables un-sandboxed native CLI stages (`DISABLED_SANDBOX_ACTIONS` has 3 disabled flags: `--simulate-attacks`, `--interactive`, `--shell`) and refuses non-absolute or unallowlisted executable paths (`runFixedStageBinary`).
 
 ---

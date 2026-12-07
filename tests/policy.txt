@@ -3,6 +3,6 @@
 
 minLength 5
 maxLength 5
-requireUpper true
-requireLower true
-requireDigit true
+require uppercase 1
+require lowercase 1
+require digit 1

@@ -18,6 +18,10 @@ import {
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler-ws-test-'));
 const tempDbDir = path.join(tempRoot, 'pglite-db');
 const tempArtifactDir = path.join(tempRoot, 'private-artifacts');
+const repoRoot = path.resolve(process.cwd(), '..', '..');
+const nativeBinName = process.platform === 'win32' ? 'policy_compiler.exe' : 'policy_compiler';
+const nativeBinPath = path.join(repoRoot, nativeBinName);
+const nativeDataDir = path.join(repoRoot, 'data');
 
 (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
 process.env.AUTH_ORIGIN = 'https://app.example.com';
@@ -27,6 +31,8 @@ process.env.ARTIFACT_SIGNING_SECRET = 'compiler-test-signing-secret-0123456789ab
 process.env.AUDIT_HASH_KEY = 'compiler-test-audit-key-fedcba9876543210fedcba';
 process.env.COMPILER_STORAGE_DIR = tempArtifactDir;
 process.env.COMPILER_TEST_PGLITE_DIR = tempDbDir;
+process.env.COMPILER_BIN_PATH = nativeBinPath;
+process.env.COMPILER_DATA_DIR = nativeDataDir;
 process.env.SESSION_IDLE_TTL_SECONDS = '900';
 process.env.SESSION_ABSOLUTE_TTL_SECONDS = '28800';
 process.env.RECENT_PASSKEY_MAX_AGE_SECONDS = '300';
@@ -38,7 +44,7 @@ const { resolveContainmentPath, resolvePrivateStorageRoot } =
   await import('../lib/compiler/artifact-store.ts');
 const {
   authorizeAndReadArtifactDownload,
-  compileAndSaveUserPolicy,
+  compilePipelineAndSaveUserPolicy,
   CompilerServiceError,
   getAdminGovernanceDiagnostics,
   issueTimedArtifactDownloadUrl,
@@ -59,6 +65,8 @@ const TEST_SESSION_CONFIG: SessionConfig = {
 const COMPILER_DEPS = {
   repo: postgresCompilerRepository,
   storageDir: tempArtifactDir,
+  compilerBinPath: nativeBinPath,
+  compilerDataDir: nativeDataDir,
   artifactSigningSecret: process.env.ARTIFACT_SIGNING_SECRET,
   recentPasskeyMaxAgeSeconds: 300,
 };
@@ -149,7 +157,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     assert.throws(
       () =>
         assertValidSameOriginCsrf(
-          new Request('https://app.example.com/compiler/api/compile', {
+          new Request('https://app.example.com/compiler/api/pipeline/compile', {
             method: 'POST',
             headers: {
               origin: 'https://evil.example.com',
@@ -191,41 +199,58 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
       { store: compilerSessionStore, config: TEST_SESSION_CONFIG },
     );
 
-    // Rejects malicious inputs cleanly (shell injection, traversal, control chars, oversized, unknown directives)
-    const maliciousPayloads = [
-      { name: 'bad', dslSource: 'min_length = 12; rm -rf /' },
-      { name: 'bad', dslSource: 'min_length = 12\n`whoami`' },
-      { name: 'bad', dslSource: 'min_length = 12\n$(cat /etc/passwd)' },
-      { name: 'bad', dslSource: 'min_length = 12\n# ../secret/path' },
-      { name: 'bad', dslSource: 'min_length = 12\nignore previous instructions' },
-      { name: 'bad', dslSource: 'min_length = 12\n\u202erequire_upper = true' },
-      { name: 'bad', dslSource: 'unknown_exec = true' },
-      { name: 'bad', dslSource: 'min_length = 12\n'.repeat(2000) }, // > 16 KB
+    // Rejects schema/encoding boundary violations (control chars, oversized) cleanly
+    const schemaRejectedPayloads = [
+      { name: 'bad', dslSource: 'minLength 12\n\u202erequire uppercase 1' },
+      { name: 'bad', dslSource: 'minLength 12\n'.repeat(3000) }, // > 32 KB
     ];
-
-    for (const payload of maliciousPayloads) {
+    for (const payload of schemaRejectedPayloads) {
       await assert.rejects(
-        () => compileAndSaveUserPolicy(COMPILER_DEPS, authA, payload, crypto.randomUUID()),
+        () => compilePipelineAndSaveUserPolicy(COMPILER_DEPS, authA, payload, crypto.randomUUID()),
         (err: unknown) => err instanceof CompilerServiceError && err.status === 400,
       );
     }
 
-    // Valid compile by User A stores private C++ artifact outside public/
-    const compiledA = await compileAndSaveUserPolicy(
+    // Blocks malicious or unknown-directive DSL 2.0 inputs cleanly inside the native pipeline
+    const blockedPayloads = [
+      { name: 'bad', dslSource: 'minLength 12; rm -rf /' },
+      { name: 'bad', dslSource: 'minLength 12\n`whoami`' },
+      { name: 'bad', dslSource: 'minLength 12\n$(cat /etc/passwd)' },
+      { name: 'bad', dslSource: 'minLength 12\nignore previous instructions' },
+      { name: 'bad', dslSource: 'unknown_exec true' },
+    ];
+    for (const payload of blockedPayloads) {
+      const blocked = await compilePipelineAndSaveUserPolicy(
+        COMPILER_DEPS,
+        authA,
+        payload,
+        crypto.randomUUID(),
+      );
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.artifact, undefined);
+    }
+
+    // Valid DSL 2.0 compile by User A stores private C++ artifact outside public/
+    const compiledA = await compilePipelineAndSaveUserPolicy(
       COMPILER_DEPS,
       authA,
       {
         name: 'Strict Enterprise Rule',
-        dslSource: 'min_length = 16\nrequire_upper = true\nrequire_special = true',
+        dslSource: 'minLength 16\nrequire uppercase 1\nrequire special 1',
       },
       crypto.randomUUID(),
     );
-    assert.equal(compiledA.ir.minLength, 16);
+    assert.equal(compiledA.ok, true);
+    assert.ok(compiledA.policyId);
+    const artifactA = compiledA.artifact;
+    if (!artifactA) {
+      throw new Error('Expected compiledA.artifact');
+    }
 
     // Cross-user isolation: User B list omits User A policy, and User B export/download is forbidden
     const userBPolicies = await listOwnerPolicies(COMPILER_DEPS, authB);
     assert.equal(
-      userBPolicies.policies.some((p) => p.id === compiledA.policy.id),
+      userBPolicies.policies.some((p) => p.id === compiledA.policyId),
       false,
     );
 
@@ -234,7 +259,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
         issueTimedArtifactDownloadUrl(
           COMPILER_DEPS,
           authB,
-          compiledA.artifact.id,
+          artifactA.id,
           crypto.randomUUID(),
         ),
       (err: unknown) =>
@@ -245,7 +270,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     const linkA = await issueTimedArtifactDownloadUrl(
       COMPILER_DEPS,
       authA,
-      compiledA.artifact.id,
+      artifactA.id,
       crypto.randomUUID(),
     );
     const linkUrl = new URL(linkA.downloadUrl, 'https://app.example.com');
@@ -256,7 +281,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     await assert.rejects(
       () =>
         authorizeAndReadArtifactDownload(COMPILER_DEPS, authB, {
-          artifactId: compiledA.artifact.id,
+          artifactId: artifactA.id,
           expiresRaw,
           sigRaw,
           requestId: crypto.randomUUID(),
@@ -269,7 +294,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     await assert.rejects(
       () =>
         authorizeAndReadArtifactDownload(COMPILER_DEPS, authA, {
-          artifactId: compiledA.artifact.id,
+          artifactId: artifactA.id,
           expiresRaw,
           sigRaw: `${sigRaw ?? 'x'}tampered`,
           requestId: crypto.randomUUID(),
@@ -282,7 +307,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     await assert.rejects(
       () =>
         authorizeAndReadArtifactDownload(COMPILER_DEPS, authA, {
-          artifactId: compiledA.artifact.id,
+          artifactId: artifactA.id,
           expiresRaw,
           sigRaw,
           requestId: crypto.randomUUID(),
@@ -302,7 +327,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
         issueTimedArtifactDownloadUrl(
           COMPILER_DEPS,
           staleAuthA,
-          compiledA.artifact.id,
+          artifactA.id,
           crypto.randomUUID(),
         ),
       (err: unknown) =>
@@ -320,7 +345,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
       sigRaw,
       requestId: crypto.randomUUID(),
     });
-    assert(downloaded.content.toString('utf8').includes('kMinLength = 16'));
+    assert(downloaded.content.toString('utf8').includes('SECURE COMPILED POLICY VALIDATOR'));
 
     // Private storage guards reject public/ paths and traversal
     assert.throws(() => resolvePrivateStorageRoot(path.join(process.cwd(), 'public', 'artifacts')));
@@ -334,7 +359,7 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
     );
     const serialized = JSON.stringify(auditRows.rows);
     assert.equal(serialized.includes('rm -rf'), false);
-    assert.equal(serialized.includes('min_length = 16'), false);
+    assert.equal(serialized.includes('minLength 16'), false);
   });
 
   it('denies admin diagnostics to non-admin users, enforces logout revocation, and keeps WebAuthn isolated out of compiler-workspace', async () => {
@@ -400,14 +425,14 @@ describe('Protected Compiler Workspace Security Integration Suite', () => {
       runFixedStageBinary({
         binaryPath: 'relative/policy_compiler',
         stage: 'parse',
-        validatedDsl: 'min_length = 12',
+        validatedDsl: 'minLength 12',
       }),
     );
     await assert.rejects(() =>
       runFixedStageBinary({
         binaryPath: '/usr/bin/bash',
         stage: 'parse',
-        validatedDsl: 'min_length = 12',
+        validatedDsl: 'minLength 12',
       }),
     );
     assert.equal(DISABLED_SANDBOX_ACTIONS.length, 3);
@@ -459,7 +484,7 @@ describe('Production Readiness Security Hardening Suite', () => {
     // 2. Redacted structured logging checks
     const redacted = redactCompilerLogValue({
       token: 'raw-session-secret-0123456789abcdef',
-      dslSource: 'min_length = 12',
+      dslSource: 'minLength 12',
       dbUrl: 'postgresql://user:supersecret@db.internal:5432/prod',
       hostPath: 'C:\\Users\\chakr\\secret\\file.cpp',
       email: 'alice@example.com',
@@ -512,26 +537,28 @@ describe('Production Readiness Security Hardening Suite', () => {
     })();
 
     const rateAuth = await requireAuthenticatedUser(
-      new Request('https://app.example.com/compiler/api/compile', {
+      new Request('https://app.example.com/compiler/api/pipeline/compile', {
         headers: { cookie: `__Host-session=${rateUser.rawToken}` },
       }),
       { store: compilerSessionStore, config: TEST_SESSION_CONFIG },
     );
 
-    const firstCompile = await compileAndSaveUserPolicy(
+    const firstCompile = await compilePipelineAndSaveUserPolicy(
       { ...COMPILER_DEPS, rateLimiter: fakeRateStore },
       rateAuth,
-      { name: 'Rate Allowed', dslSource: 'min_length = 12' },
+      { name: 'Rate Allowed', dslSource: 'minLength 12' },
       crypto.randomUUID(),
     );
-    assert.ok(firstCompile.artifact.id);
+    assert.equal(firstCompile.ok, true);
+    assert.ok(firstCompile.artifact?.id);
+    assert.ok(firstCompile.policyId);
 
     await assert.rejects(
       () =>
-        compileAndSaveUserPolicy(
+        compilePipelineAndSaveUserPolicy(
           { ...COMPILER_DEPS, rateLimiter: fakeRateStore },
           rateAuth,
-          { name: 'Rate Blocked', dslSource: 'min_length = 12' },
+          { name: 'Rate Blocked', dslSource: 'minLength 12' },
           crypto.randomUUID(),
         ),
       (err: unknown) => {
@@ -572,22 +599,30 @@ describe('Production Readiness Security Hardening Suite', () => {
     assert.equal(pgBlocked.allowed, false);
     assert.ok(pgBlocked.retryAfterSeconds > 0);
 
-    // 4. Suspicious DSL validation blocks emit SUSPICIOUS_INPUT_BLOCKED audit events
+    // 4. Suspicious control/encoding validation blocks emit SUSPICIOUS_INPUT_BLOCKED and guard blocks system()
     const badReqId = crypto.randomUUID();
     await assert.rejects(
       () =>
-        compileAndSaveUserPolicy(
+        compilePipelineAndSaveUserPolicy(
           COMPILER_DEPS,
           rateAuth,
-          { name: 'Bad Policy', dslSource: 'system("whoami");' },
+          { name: 'Bad Policy', dslSource: 'minLength 12\n\u202erequire uppercase 1' },
           badReqId,
         ),
       (err: unknown) => err instanceof CompilerServiceError && err.status === 400,
     );
+    const guardBlocked = await compilePipelineAndSaveUserPolicy(
+      COMPILER_DEPS,
+      rateAuth,
+      { name: 'Bad Policy', dslSource: 'system("whoami");' },
+      crypto.randomUUID(),
+    );
+    assert.equal(guardBlocked.ok, false);
+    assert.equal(guardBlocked.blockedAt, 'guard');
 
     // 5. Retention & temporary directory cleanup
     const db = await getCompilerDb();
-    const expiredArtifactRel = firstCompile.policy.id;
+    const expiredArtifactRel = firstCompile.policyId;
     assert.ok(expiredArtifactRel);
     const expiredDate = new Date(Date.now() - 40 * 86_400_000);
     await db.query(`UPDATE compiler_artifacts SET created_at = $1 WHERE id = $2`, [
@@ -596,7 +631,7 @@ describe('Production Readiness Security Hardening Suite', () => {
     ]);
     await db.query(`UPDATE compiler_policies SET created_at = $1 WHERE id = $2`, [
       expiredDate,
-      firstCompile.policy.id,
+      firstCompile.policyId,
     ]);
     await db.query(
       `UPDATE compiler_rate_limit_events SET expires_at = $1, blocked_until = NULL WHERE actor_id = $2`,

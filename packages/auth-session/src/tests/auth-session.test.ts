@@ -386,7 +386,7 @@ describe('@passkey-auth/auth-session Security Boundary Suite', () => {
   it('enforces single-origin CSRF checks on state-changing requests and fails closed in browser contexts', () => {
     assert.doesNotThrow(() =>
       assertValidSameOriginCsrf(
-        new Request('https://app.example.com/compiler/api/compile', {
+        new Request('https://app.example.com/compiler/api/pipeline/compile', {
           method: 'POST',
           headers: {
             origin: 'https://app.example.com',
@@ -400,15 +400,15 @@ describe('@passkey-auth/auth-session Security Boundary Suite', () => {
     );
 
     const invalidRequests = [
-      new Request('https://app.example.com/compiler/api/compile', {
+      new Request('https://app.example.com/compiler/api/pipeline/compile', {
         method: 'POST',
         headers: { origin: 'https://evil.example.com', 'content-type': 'application/json' },
       }),
-      new Request('https://app.example.com/compiler/api/compile', {
+      new Request('https://app.example.com/compiler/api/pipeline/compile', {
         method: 'DELETE',
         headers: { origin: 'https://app.example.com', 'sec-fetch-site': 'cross-site' },
       }),
-      new Request('https://app.example.com/compiler/api/compile', {
+      new Request('https://app.example.com/compiler/api/pipeline/compile', {
         method: 'PATCH',
       }),
     ];
@@ -423,7 +423,7 @@ describe('@passkey-auth/auth-session Security Boundary Suite', () => {
     assert.throws(
       () =>
         assertValidSameOriginCsrf(
-          new Request('https://app.example.com/compiler/api/compile', {
+          new Request('https://app.example.com/compiler/api/pipeline/compile', {
             method: 'POST',
             headers: {
               origin: 'https://app.example.com',

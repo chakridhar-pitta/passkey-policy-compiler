@@ -1,3 +1,4 @@
+// legacy dialect, not served; see DSL 2.0
 /**
  * Agentic AI Password Policy Compiler
  * Security & Orchestrator Resilience Benchmark Suite — 55 Sanitized Test Vectors

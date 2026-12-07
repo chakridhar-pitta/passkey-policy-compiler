@@ -135,9 +135,38 @@ class TestEnvelopesAndCrypto(unittest.TestCase):
 
 class TestGateBDefaultDeny(unittest.TestCase):
     def test_valid_policy_accepted(self):
-        policy = "minLength 12\nmaxLength 32\nrequire uppercase 1\nrequire digit 2\nforbid spaces\nblacklist \"admin\"\nstrength minimum strong\n"
+        policy = (
+            "minLength 12\nmaxLength 32\n"
+            "require uppercase 1\nrequire lowercase 1\nrequire digit 2\nrequire special 1\n"
+            "forbid spaces\nforbid sequence 3\nforbid repeated 3\n"
+            "blacklist \"admin\"\nstrength minimum strong\n"
+        )
         ok, msg = check_gate_b(policy, policy.encode('utf-8'))
         self.assertTrue(ok, msg)
+
+        vs_policy = "minLength 16\nrequire uppercase 2\nstrength minimum verystrong\n"
+        ok_vs, msg_vs = check_gate_b(vs_policy, vs_policy.encode('utf-8'))
+        self.assertTrue(ok_vs, msg_vs)
+
+    def test_legacy_dialect_rejected(self):
+        legacy_cases = [
+            "min_length = 12\n",
+            "min_length 12\n",
+            "no_spaces\n",
+            "max_sequence 3\n",
+            "max_repeated 2\n",
+            "minStrength strong\n",
+            "maxSequentialChars 3\n",
+            "maxConsecutiveIdentical 2\n",
+            "requireUpper true\n",
+            "noSpaces true\n",
+            "require uppercase\n",
+            "strength minimum very strong\n",
+        ]
+        for bad in legacy_cases:
+            ok, msg = check_gate_b(bad, bad.encode('utf-8'))
+            self.assertFalse(ok, f"Expected Gate-B rejection for: {bad!r}")
+            self.assertIn("Grammar violation", msg)
 
     def test_oversized_policy_rejected(self):
         big_policy = "# comment\n" * 8000  # > 64 KB

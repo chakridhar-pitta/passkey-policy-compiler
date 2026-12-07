@@ -84,7 +84,7 @@ flowchart LR
 
 ## 🖥️ Web Compiler Studio
 
-The visual single-page application at [Enhanced_Compiler.html](file:///c:/Users/chakr/Password_Policy_Compiler/02_ENHANCED_PROJECT/web/Enhanced_Compiler.html) delivers an interactive suite for compiler exploration:
+The standalone static prototype at [web/Enhanced_Compiler.html](web/Enhanced_Compiler.html) (legacy dialect, not served; see the Next.js workspace `/compiler` for DSL 2.0) demonstrates client-side exploration:
 
 ### 1. Password Validation Lab (Manual Evaluation Mode)
 - **Manual Mode Decoupled from Keystrokes**: Typing candidate passwords updates character counters and sets a clear `MANUAL EVALUATION READY` state without triggering unwanted auto-evaluations.
@@ -92,7 +92,7 @@ The visual single-page application at [Enhanced_Compiler.html](file:///c:/Users/
 
 ### 2. Compiler Diagnostics (Simple, Enhanced & Reliable)
 - **Captures Every Stage**: Logs lexical errors, syntax errors, semantic contradictions, attack guard alerts, and system exceptions into a unified diagnostics store.
-- **Clean Health Report**: When 0 errors exist, presents an **Enhanced Compiler Health Card** certifying all 7 stages and security invariants.
+- **Clean Health Report**: When 0 errors exist, presents an **Enhanced Compiler Health Card** certifying all 8 stages and security invariants.
 - **Diagnostic Filters**: Instant toolbar pills for `All (N)`, `Errors (E)`, `Warnings (W)`, and `Info & Verified (I)` with code snippets and copy buttons.
 
 ### 3. Security Analysis (Clean 4-Card Vector Grid)
@@ -118,32 +118,39 @@ The compiler accepts Policy DSL statements specifying length, character classes,
 
 ```text
 # Enterprise Security Baseline Policy (DSL 2.0)
-min_length 14
-max_length 64
+minLength 14
+maxLength 64
 
 require uppercase 2
 require lowercase 4
 require digit 2
 require special 2
 
-no_spaces
-max_sequence 3
-max_repeated 2
+forbid spaces
+forbid sequence 3
+forbid repeated 2
 
-blacklist "password", "admin", "root", "qwerty", "letmein"
+blacklist "password"
+blacklist "admin"
+blacklist "root"
+blacklist "qwerty"
+blacklist "letmein"
 ```
 
 ### Supported Directives
 
 | Directive | Example | Description |
 | :--- | :--- | :--- |
-| `min_length <N>` | `min_length 12` | Minimum password length requirement |
-| `max_length <N>` | `max_length 64` | Maximum allowable password length |
+| `minLength <N>` | `minLength 12` | Minimum password length requirement |
+| `maxLength <N>` | `maxLength 64` | Maximum allowable password length |
 | `require <class> <N>` | `require special 2` | Minimum count for `uppercase`, `lowercase`, `digit`, `special` |
-| `no_spaces` | `no_spaces` | Disallows whitespace within candidate passwords |
-| `max_sequence <N>` | `max_sequence 3` | Flags alphabetical or numeric sequences longer than $N$ (e.g. `abc`, `123`) |
-| `max_repeated <N>` | `max_repeated 2` | Flags repeated consecutive characters (e.g. `aaa`) |
-| `blacklist "<w1>", ...` | `blacklist "admin", "pass"` | Explicit dictionary blacklist with Leetspeak screening |
+| `forbid spaces` | `forbid spaces` | Disallows whitespace within candidate passwords |
+| `forbid sequence <N>` | `forbid sequence 3` | Flags alphabetical or numeric sequences of length $\ge N$ (e.g. `abc`, `123`) |
+| `forbid repeated <N>` | `forbid repeated 2` | Flags repeated consecutive characters of length $\ge N$ (e.g. `aa`) |
+| `blacklist "<word>"` | `blacklist "admin"` | Explicit dictionary blacklist with Leetspeak screening |
+| `strength minimum <tier>` | `strength minimum strong` | Minimum strength tier (`weak`, `medium`, `strong`, `verystrong`) |
+
+> **Legacy Dialect Retirement Note:** The native C++ DSL 2.0 pipeline (`/compiler/api/pipeline/*`) is the single compile path. Bloom blocklist is always on; `strength minimum <tier>` replaces entropy bits; `forbid repeated N` replaces `ban_repeats` (and `forbid_dictionary`, `min_entropy`, `ban_repeats`, and `require_* = false` are not accepted).
 
 ---
 
@@ -192,6 +199,26 @@ python tools/verify_enhanced_features.py
 
 # Regenerate standalone verification test HTML
 python web/generate_verification.py
+```
+
+### Protected Docker Stack (`compiler-workspace` Operations)
+
+```powershell
+# One-command build, compose startup, and 4/4 health wait:
+pwsh -File scripts/demo.ps1
+
+# Run full-stack Playwright E2E with virtual WebAuthn authenticator (requires healthy stack):
+pnpm --dir apps/compiler-workspace run test:e2e:fullstack
+```
+
+```bash
+# Promote a registered passkey user (by handle/email) to the compiler 'admin' role:
+node scripts/promote-admin.mjs --docker user@example.com
+# Or with an explicit DATABASE_URL on the host:
+DATABASE_URL="postgresql://..." node scripts/promote-admin.mjs user@example.com
+
+# Purge expired rate-limit buckets, artifacts, policies, and temp dirs inside the container:
+docker compose -f docker-compose.local.yml --env-file .env.local exec -T compiler-workspace node src/db/cleanup.mjs
 ```
 
 ---

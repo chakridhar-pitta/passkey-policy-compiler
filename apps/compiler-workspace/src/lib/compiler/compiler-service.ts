@@ -47,13 +47,7 @@ import {
   validateCandidatePassword,
   validateNativeDslInput,
 } from './native-runner.ts';
-import { getPreparedTestSuiteCases } from './test-suite-cases.ts';
-import {
-  type CompiledPolicyIr,
-  compilePolicyDslStrict,
-  compilePolicyRequestSchema,
-  PolicyValidationError,
-} from './policy-dsl.ts';
+import { getPreparedTestSuiteCases, type TestSuiteKind } from './test-suite-cases.ts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const activeCompilesByUser = new Map<string, number>();
@@ -85,170 +79,6 @@ export interface CompilerServiceDeps {
   readonly artifactSigningSecret: string;
   readonly recentPasskeyMaxAgeSeconds: number;
   readonly rateLimiter?: CompilerRateLimitStore;
-}
-
-export interface CompilePolicyResult {
-  readonly policy: SavedPolicyRecord;
-  readonly ir: CompiledPolicyIr;
-  readonly artifact: {
-    readonly id: string;
-    readonly cppSizeBytes: number;
-    readonly sha256Hex: string;
-  };
-}
-
-/**
- * Compiles validated Policy DSL strictly server-side, stores generated validator C++ outside `public/`,
- * enforces per-user concurrency bounds, and logs safe audit events without policy source contents.
- */
-export async function compileAndSaveUserPolicy(
-  deps: CompilerServiceDeps,
-  auth: AuthorizationContext,
-  rawBody: unknown,
-  requestId: string,
-): Promise<CompilePolicyResult> {
-  requireRole(auth, ['user', 'admin']);
-
-  const rateLimiter = deps.rateLimiter ?? postgresCompilerRateLimiter;
-  const rateCheck = await rateLimiter.consume(
-    `${COMPILE_RATE_LIMIT.action}:${auth.userId}`,
-    auth.userId,
-    COMPILE_RATE_LIMIT,
-    new Date(),
-  );
-  if (!rateCheck.allowed) {
-    await deps.repo.recordAuditEvent({
-      actorUserId: auth.userId,
-      eventType: 'RATE_LIMIT_TRIGGERED',
-      outcome: 'blocked',
-      requestId,
-      reasonCode: 'COMPILE_RATE_LIMIT_EXCEEDED',
-    });
-    logCompilerSecurityEvent('warn', 'compiler.compile.rate_limited', {
-      requestId,
-      actorUserId: auth.userId,
-      retryAfterSeconds: rateCheck.retryAfterSeconds,
-    });
-    throw new CompilerServiceError(
-      429,
-      'RATE_LIMITED',
-      `Compilation rate limit exceeded. Wait ${rateCheck.retryAfterSeconds}s before retrying.`,
-      rateCheck,
-    );
-  }
-
-  const parsed = compilePolicyRequestSchema.safeParse(rawBody);
-  if (!parsed.success) {
-    await deps.repo.recordAuditEvent({
-      actorUserId: auth.userId,
-      eventType: 'SUSPICIOUS_INPUT_BLOCKED',
-      outcome: 'blocked',
-      requestId,
-      reasonCode: 'SCHEMA_VALIDATION_ERROR',
-    });
-    logCompilerSecurityEvent('warn', 'compiler.compile.validation_rejected', {
-      requestId,
-      actorUserId: auth.userId,
-      reasonCode: 'SCHEMA_VALIDATION_ERROR',
-    });
-    throw new CompilerServiceError(
-      400,
-      'VALIDATION_ERROR',
-      parsed.error.issues[0]?.message ?? 'Invalid policy compilation input.',
-    );
-  }
-
-  const currentCount = activeCompilesByUser.get(auth.userId) ?? 0;
-  if (currentCount >= MAX_CONCURRENT_COMPILES_PER_USER) {
-    throw new CompilerServiceError(
-      429,
-      'CONCURRENCY_LIMIT_EXCEEDED',
-      'Too many concurrent compilations active for your account.',
-    );
-  }
-
-  activeCompilesByUser.set(auth.userId, currentCount + 1);
-  try {
-    let compiled: { ir: CompiledPolicyIr; generatedCpp: string };
-    try {
-      compiled = compilePolicyDslStrict(parsed.data.dslSource);
-    } catch (error) {
-      const reasonCode =
-        error instanceof PolicyValidationError ? error.reasonCode : 'DSL_PARSE_ERROR';
-      await deps.repo.recordAuditEvent({
-        actorUserId: auth.userId,
-        eventType: 'SUSPICIOUS_INPUT_BLOCKED',
-        outcome: 'blocked',
-        requestId,
-        reasonCode,
-      });
-      logCompilerSecurityEvent('warn', 'compiler.compile.dsl_rejected', {
-        requestId,
-        actorUserId: auth.userId,
-        reasonCode,
-      });
-      throw new CompilerServiceError(
-        400,
-        'VALIDATION_ERROR',
-        error instanceof Error ? error.message : 'Invalid policy DSL.',
-      );
-    }
-
-    const policyId = crypto.randomUUID();
-    const artifactId = crypto.randomUUID();
-    const storageRoot = resolvePrivateStorageRoot(deps.storageDir);
-    const written = writePrivateValidatorArtifact({
-      storageRoot,
-      ownerUserId: auth.userId,
-      artifactId,
-      generatedCpp: compiled.generatedCpp,
-    });
-
-    const policy = await deps.repo.savePolicyAndArtifact({
-      policyId,
-      artifactId,
-      ownerUserId: auth.userId,
-      name: parsed.data.name,
-      dslSource: parsed.data.dslSource,
-      rulesSummaryJson: JSON.stringify(compiled.ir),
-      storageRelPath: written.storageRelPath,
-      cppSizeBytes: written.cppSizeBytes,
-      sha256Hex: written.sha256Hex,
-    });
-
-    await deps.repo.recordAuditEvent({
-      actorUserId: auth.userId,
-      eventType: 'POLICY_COMPILED',
-      outcome: 'success',
-      resourceId: policy.id,
-      requestId,
-      reasonCode: 'STRICT_SERVER_COMPILE',
-    });
-    logCompilerSecurityEvent('info', 'compiler.compile.succeeded', {
-      requestId,
-      actorUserId: auth.userId,
-      resourceId: policy.id,
-      artifactId,
-      cppSizeBytes: written.cppSizeBytes,
-    });
-
-    return {
-      policy,
-      ir: compiled.ir,
-      artifact: {
-        id: artifactId,
-        cppSizeBytes: written.cppSizeBytes,
-        sha256Hex: written.sha256Hex,
-      },
-    };
-  } finally {
-    const remaining = Math.max(0, (activeCompilesByUser.get(auth.userId) ?? 1) - 1);
-    if (remaining === 0) {
-      activeCompilesByUser.delete(auth.userId);
-    } else {
-      activeCompilesByUser.set(auth.userId, remaining);
-    }
-  }
 }
 
 export async function listOwnerPolicies(
@@ -1465,6 +1295,12 @@ export async function simulateAttacksForUserRun(
   };
 }
 
+const testSuiteRequestSchema = z.object({
+  runId: z.string().trim().regex(UUID_REGEX, 'runId must be a valid UUID.'),
+  approvedRepair: z.enum(['A', 'B']).optional(),
+  suite: z.enum(['curated', 'stress']).optional().default('curated'),
+});
+
 export async function runTestSuiteForUserRun(
   deps: CompilerServiceDeps,
   auth: AuthorizationContext,
@@ -1480,15 +1316,21 @@ export async function runTestSuiteForUserRun(
     'TEST_SUITE_RATE_LIMIT_EXCEEDED',
   );
 
-  const parsed = runIdOnlyRequestSchema.safeParse(rawBody);
+  const parsed = testSuiteRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
-    throw new CompilerServiceError(400, 'VALIDATION_ERROR', 'runId is required.');
+    throw new CompilerServiceError(
+      400,
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'runId is required and suite must be curated or stress.',
+    );
   }
 
+  const suite: TestSuiteKind = parsed.data.suite;
+  const suiteLabel = suite === 'stress' ? 'stress / known gaps' : 'curated';
   const { run, dslSource } = await requireOwnedRunWithDsl(deps, auth, parsed.data.runId, true);
   const { binaryPath, dataDir } = resolveNativeBinaryConfig(deps);
   const runBatch = deps.runTestSuiteFn ?? runNativeTestSuiteBatch;
-  const preparedCases = getPreparedTestSuiteCases();
+  const preparedCases = getPreparedTestSuiteCases(suite);
 
   const nativeRes = await withUserNativeConcurrency(auth.userId, () =>
     runBatch({
@@ -1537,6 +1379,8 @@ export async function runTestSuiteForUserRun(
     cases.length > 0 ? Number(((matchedCount / cases.length) * 100).toFixed(2)) : 0;
 
   const stagePayload = {
+    suite,
+    suiteLabel,
     totalCases: cases.length,
     matchedCount,
     mismatchCount: mismatches.length,
@@ -1561,12 +1405,13 @@ export async function runTestSuiteForUserRun(
     outcome: 'success',
     resourceId: run.id,
     requestId,
-    reasonCode: `MATCHED_${matchedCount}_OF_${cases.length}`,
+    reasonCode: `${suite.toUpperCase()}_MATCHED_${matchedCount}_OF_${cases.length}`,
   });
   logCompilerSecurityEvent('info', 'compiler.pipeline.test_suite_executed', {
     requestId,
     actorUserId: auth.userId,
     resourceId: run.id,
+    suite,
     matchedCount,
     totalCases: cases.length,
     durationMs: nativeRes.durationMs,

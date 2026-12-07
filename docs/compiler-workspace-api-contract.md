@@ -5,7 +5,7 @@ Base path: `/compiler/api` (served under the shared HTTPS origin, e.g., `https:/
 ## Common Headers & Security Invariants
 
 ### Request Requirements
-- **Authentication:** Opaque `__Host-session` `HttpOnly` cookie on all protected endpoints (`/compiler/api/policies`, `/compile`, `/artifacts/*/export-link`, `/artifacts/*/download`, `/admin/diagnostics`).
+- **Authentication:** Opaque `__Host-session` `HttpOnly` cookie on all protected endpoints (`/compiler/api/policies`, `/compiler/api/pipeline/*`, `/artifacts/*/export-link`, `/artifacts/*/download`, `/admin/diagnostics`).
 - **CSRF & Origin Protection:** All `POST` endpoints validate `Origin` (or `Referer`) against `AUTH_ALLOWED_ORIGINS` / `AUTH_ORIGIN`, enforce `Sec-Fetch-Site` (`same-origin` / `same-site` / `none`), and require `Content-Type: application/json` when a JSON payload is required.
 - **CORS:** Non-wildcard policy. Cross-origin requests from origins outside `AUTH_ALLOWED_ORIGINS` receive `403 CORS_ORIGIN_REJECTED` with no `Access-Control-Allow-Origin` header.
 - **Correlation:** Callers may supply `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`); otherwise the server assigns a UUIDv4 `X-Request-Id`.
@@ -55,22 +55,24 @@ All 4xx/5xx API errors return:
 
 ---
 
-### 3. `POST /compiler/api/compile`
+### 3. `POST /compiler/api/pipeline/compile` *(Single Compile Path — legacy `/compiler/api/compile` retired)*
 - **Auth:** `requireAuthenticatedUser()` + `requireRole(['user', 'admin'])` + same-origin CSRF check + `Content-Type: application/json`.
 - **Rate Limit:** `20` requests per `900s` per `userId` (`action: "compiler_compile"`), max `2` concurrent compiles per user (`429 CONCURRENCY_LIMIT_EXCEEDED`).
+- **DSL 2.0 Notes:** Bloom blocklist is always on; `strength minimum <tier>` replaces entropy bits; `forbid repeated N` replaces `ban_repeats` (`forbid_dictionary`, `min_entropy`, `ban_repeats`, and `require_*=false` are unsupported). See [PIPELINE_API.md](./PIPELINE_API.md) for the complete request and 8-stage response schema.
 - **Request Body:**
 ```json
 {
   "name": "Enterprise Policy",
-  "dslSource": "min_length = 14\nmax_length = 64\nrequire_upper = true\nrequire_digit = true"
+  "dslSource": "minLength 14\nmaxLength 64\nrequire uppercase 1\nrequire digit 1"
 }
 ```
 - **Responses:**
-  - `201 Created`: `{ "policy": { "id", "ownerUserId", "name", "rulesSummaryJson", "artifactId", "createdAt" }, "ir": CompiledPolicyIr, "artifact": { "id", "cppSizeBytes", "sha256Hex" } }`
+  - `200 OK`: `{ "runId", "ok", "blockedAt"?, "hitlRequired", "policyId"?, "artifact"?: { "id", "cppSizeBytes", "sha256Hex" }, "stages", "telemetry", "durationsMs" }`
   - `400 VALIDATION_ERROR | INVALID_CONTENT_TYPE | MALFORMED_JSON` (records `SUSPICIOUS_INPUT_BLOCKED` audit event)
   - `401 UNAUTHENTICATED | SESSION_EXPIRED`
   - `403 CSRF_ORIGIN_REJECTED | CORS_ORIGIN_REJECTED | FORBIDDEN`
   - `429 RATE_LIMITED | CONCURRENCY_LIMIT_EXCEEDED`
+  - `503 COMPILER_BINARY_UNAVAILABLE`
 
 ---
 

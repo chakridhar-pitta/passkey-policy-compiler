@@ -61,7 +61,7 @@ Monitor structured JSON logs (`stdout`) and PostgreSQL `compiler_audit_events` c
 
 1. **Inspect Correlation Trace:** Gather `requestId` values from structured `compiler.compile.rate_limited` and `compiler.compile.dsl_rejected` logs.
 2. **Verify Containment:**
-   - Confirm no un-sandboxed native subprocess execution occurred (default server compilation runs purely through `compilePolicyDslStrict`; confirm `COMPILER_BIN_PATH` is unset unless strictly sandboxing a fixed binary).
+   - Confirm no un-sandboxed native subprocess execution occurred (`POST /compiler/api/pipeline/compile` executes strictly through allowlisted fixed `COMPILER_BIN_PATH` via `execFile(..., { shell: false })` inside bounded `compiler-stage-*` temp dirs).
    - Confirm edge WAF / proxy rate limiting blocks abusive source IPs upstream of Node.js workers.
 3. **Review Role Assignments:**
    ```sql

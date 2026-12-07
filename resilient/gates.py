@@ -19,12 +19,12 @@ GRAMMAR_PATTERNS = [
     re.compile(r'^\s*#.*$'),                                                             # Comment
     re.compile(r'^\s*minLength\s+\d+\s*$'),                                              # minLength N
     re.compile(r'^\s*maxLength\s+\d+\s*$'),                                              # maxLength N
-    re.compile(r'^\s*require\s+(uppercase|lowercase|digit|special)(\s+\d+)?\s*$'),      # require cat [N]
+    re.compile(r'^\s*require\s+(uppercase|lowercase|digit|special)\s+\d+\s*$'),      # require cat N
     re.compile(r'^\s*forbid\s+spaces\s*$'),                                              # forbid spaces
     re.compile(r'^\s*forbid\s+sequence\s+\d+\s*$'),                                      # forbid sequence N
     re.compile(r'^\s*forbid\s+repeated\s+\d+\s*$'),                                      # forbid repeated N
     re.compile(r'^\s*blacklist\s+"([^"\\]|\\.)*"\s*$'),                                 # blacklist "term"
-    re.compile(r'^\s*strength\s+minimum\s+(weak|medium|strong|very\s+strong)\s*$')       # strength minimum tier
+    re.compile(r'^\s*strength\s+minimum\s+(weak|medium|strong|verystrong)\s*$')          # strength minimum tier
 ]
 
 # Control / Bidi / Zero-width disallowed Unicode codepoint ranges

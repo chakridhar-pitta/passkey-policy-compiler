@@ -52,7 +52,7 @@ Target: `apps/compiler-workspace/.next/standalone/server.js` on `http://127.0.0.
 - `X-Frame-Options`: `DENY`
 - `X-Request-Id`: Present (UUID)
 - `Content-Security-Policy`: `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; font-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-...' 'strict-dynamic'; upgrade-insecure-requests`
-- `OPTIONS /compiler/api/compile` (`Origin: https://evil.example`) -> `403`, `Access-Control-Allow-Origin: null`, `{"error":{"code":"CORS_ORIGIN_REJECTED"}}`
-- `POST /compiler/api/compile` (unauthenticated, `Origin: https://app.example.com`) -> `401`, `Access-Control-Allow-Origin: https://app.example.com`, `{"error":{"code":"UNAUTHENTICATED"}}`
+- `OPTIONS /compiler/api/pipeline/compile` (`Origin: https://evil.example`) -> `403`, `Access-Control-Allow-Origin: null`, `{"error":{"code":"CORS_ORIGIN_REJECTED"}}`
+- `POST /compiler/api/pipeline/compile` (unauthenticated, `Origin: https://app.example.com`) -> `401`, `Access-Control-Allow-Origin: https://app.example.com`, `{"error":{"code":"UNAUTHENTICATED"}}`
 - `GET /compiler` (unauthenticated) -> `307`, `Location: /auth/sign-in?returnTo=%2Fcompiler`
 - `GET /Enhanced_Compiler.html` -> `404`
