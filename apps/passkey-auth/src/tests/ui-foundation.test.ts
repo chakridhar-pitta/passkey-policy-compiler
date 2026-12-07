@@ -123,6 +123,8 @@ describe('Passkey UI Integration & Security Checks', () => {
     assert(signInView.includes("router.push('/account')"));
 
     assert(accountView.includes('/api/auth/logout'));
+    assert(accountView.includes('href="/compiler"'));
+    assert(accountView.includes('Open Compiler Workspace'));
     assert(accountView.includes('/api/auth/logout-all'));
     assert(accountView.includes('/api/auth/step-up/options'));
     assert(accountView.includes('/api/credentials'));

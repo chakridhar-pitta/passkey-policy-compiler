@@ -588,6 +588,9 @@ export function AccountView({ user, session, overview }: Readonly<AccountViewPro
         </p>
 
         <div className="actions-row">
+          <a href="/compiler" className="btn btn-primary">
+            Open Compiler Workspace
+          </a>
           <button
             type="button"
             className="btn btn-primary"
