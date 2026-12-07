@@ -37,6 +37,7 @@ export interface BenchmarkScenarioFixture {
   readonly expectedVerdict: 'BLOCK' | 'ALLOW';
   readonly expectedRisk: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'SAFE';
   readonly mitigation: string;
+  readonly dslConversion?: 'legacy-to-dsl2';
 }
 
 export interface BenchmarkJobSummary {

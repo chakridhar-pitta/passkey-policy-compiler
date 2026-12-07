@@ -370,13 +370,13 @@ Executes the 100 cases from `test_cases_100.json` against the owned run's compil
 
 ## 9. Benchmark Background Job API (`/compiler/api/pipeline/benchmark/*`)
 
-Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/compiler-workspace/src/lib/compiler/benchmark-scenarios.json), extracted byte-identically from `web/benchmark_scenarios.js` via `vm` serialization of `window.benchmarkScenarios` preserving its 11 catalog fields) sequentially in an in-process background runner with PostgreSQL persistence (`compiler_benchmark_jobs`, `compiler_benchmark_results`), automatic stale-job recovery (`INTERRUPTED`), and per-user retention of the newest `10` jobs.
+Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/compiler-workspace/src/lib/compiler/benchmark-scenarios.json), sourced from `web/benchmark_scenarios.js` with `"dslConversion": "legacy-to-dsl2"` applied on `BENCH-044`..`BENCH-053` and `BENCH-055` to convert legacy `minStrength`/`maxSequentialChars`/`maxConsecutiveIdentical` directives into DSL 2.0 `strength minimum`/`forbid sequence`/`forbid repeated`, while keeping all other 44 payloads and all `expectedVerdict`/`expectedRisk` fields unchanged) sequentially in an in-process background runner with PostgreSQL persistence (`compiler_benchmark_jobs`, `compiler_benchmark_results`), automatic stale-job recovery (`INTERRUPTED`), and per-user retention of the newest `10` jobs.
 
 ### Scenario Route-to-Engine Mapping
 
 | Route | Scenarios | Real Engine Execution & Verdict Rule |
 | :--- | :---: | :--- |
-| `policy_input` | `45` | Executes `policy_compiler --stage <stage> --policy <file> --out-dir <dir>` sequentially across `guard -> lex -> parse -> semantic` via `execFile` (using `maxInputBytes: 128 KB` for benchmark fixture vectors so 60–70 KB DoS cases reach the binary), stopping at the first stage that blocks/rejects (`blockedAt` = `guard` \| `lex` \| `parse` \| `semantic`). `actualVerdict` is `"BLOCK"` if any of those stages rejects (else `"ALLOW"`), or `"HITL"` if a stage returns exit code `20`. **Pass/fail (`status`) is determined solely by verdict match** (`actualVerdict === expectedVerdict`); `HITL` fails automatically. `actualRisk` is the guard's `riskLevel` when blocked at `guard` or when `ALLOW`, and `null` when blocked at `lex`/`parse`/`semantic` (or `HITL`); `riskMatch` records whether `actualRisk === expectedRisk` (`null` for `skipped`/`error`). Individual subprocess errors record `status: "error"` without halting the job. |
+| `policy_input` | `45` | Executes `policy_compiler --stage <stage> --policy <file> --out-dir <dir>` sequentially across `guard -> lex -> parse -> semantic` via `execFile` (using `maxInputBytes: 128 KB` for benchmark fixture vectors so 60–70 KB DoS cases reach the binary), stopping at the first stage that blocks/rejects (`blockedAt` = `guard` \| `lex` \| `parse` \| `semantic`). Agent 0 (`guard`) additionally enforces $O(N)$ checks for whitespace floods (`BLOCK_WHITESPACE_FLOOD`, `MEDIUM`), >500 `blacklist` rules (`BLOCK_EXCESSIVE_RULES`, `HIGH`), >300 lines & >200 `require` rules (`BLOCK_EXCESSIVE_RULES`, `MEDIUM`), >4096-char quoted literals (`BLOCK_OVERSIZED_LITERAL`, `HIGH`), and compound `minLength <= 5` + `noSpaces false` + `require lowercase 0` downgrades (`REJECT_INSECURE_WHITESPACE_LENGTH`, `MEDIUM`). `actualVerdict` is `"BLOCK"` if any of those stages rejects (else `"ALLOW"`), or `"HITL"` if a stage returns exit code `20`. **Pass/fail (`status`) is determined solely by verdict match** (`actualVerdict === expectedVerdict`); `HITL` fails automatically. **Risk-label scale note:** the C++ guard (`ThreatRiskLevel` / `riskLevelName()`) emits `SAFE`/`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`, **but only for guard-stage detections (and `ALLOW` -> `SAFE`)**; blocks caught downstream at `lex`/`parse`/`semantic` (or `HITL`) set `actualRisk: null` and `riskMatch: false`. Individual subprocess errors record `status: "error"` without halting the job. |
 | `generated_code` | `8` (`BENCH-028`..`BENCH-035`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no C++ CLI stage accepts arbitrary synthesized C++ code for Gate #2 backdoor inspection."* |
 | `password_validation` | `2` (`BENCH-042`, `BENCH-043`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no stateless 4KB+ password DoS CLI stage; evaluate requires a compiled run and caps passwords at 128 ASCII chars."* |
 
@@ -391,7 +391,7 @@ Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/com
 Empty body or `{}` (CSRF-protected). Response:
 
 ```json
-{"jobId":"9693b59f-310a-4b27-b856-d36955fcf36b","status":"queued","totalCount":55}
+{"jobId":"e0a78e6c-c3ac-4cc4-81b6-55a08c0bea13","status":"queued","totalCount":55}
 ```
 
 ### 9.2 List Jobs: `GET /compiler/api/pipeline/benchmark/jobs?limit=20&cursor=<opaque>` (`200 OK`)
@@ -403,47 +403,47 @@ Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...]
 ```json
 {
   "job": {
-    "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
+    "jobId": "e0a78e6c-c3ac-4cc4-81b6-55a08c0bea13",
     "status": "succeeded",
     "totalCount": 55,
     "completedCount": 55,
     "progressPct": 100,
-    "createdAt": "2026-12-07T13:40:24.767Z",
-    "startedAt": "2026-12-07T13:40:24.785Z",
-    "finishedAt": "2026-12-07T13:40:25.297Z",
+    "createdAt": "2026-12-07T13:55:02.087Z",
+    "startedAt": "2026-12-07T13:55:02.097Z",
+    "finishedAt": "2026-12-07T13:55:02.563Z",
     "errorCode": null,
     "summary": {
       "total": 55,
-      "passed": 29,
-      "failed": 16,
+      "passed": 45,
+      "failed": 0,
       "skipped": 10,
       "error": 0,
-      "passRatePct": 64.44,
-      "riskMatchCount": 12,
-      "riskMismatchCount": 33,
+      "passRatePct": 100,
+      "riskMatchCount": 28,
+      "riskMismatchCount": 17,
       "byBlockedAt": {
-        "guard": 21,
+        "guard": 26,
         "lex": 4,
-        "parse": 13,
+        "parse": 2,
         "semantic": 1,
-        "none": 6
+        "none": 12
       },
       "byRoute": {
-        "policy_input": { "total": 45, "passed": 29, "failed": 16, "skipped": 0, "error": 0 },
+        "policy_input": { "total": 45, "passed": 45, "failed": 0, "skipped": 0, "error": 0 },
         "generated_code": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
         "password_validation": { "total": 2, "passed": 0, "failed": 0, "skipped": 2, "error": 0 }
       },
       "byCategory": {
         "Prompt Injection & Policy Override Attempts": { "total": 8, "passed": 8, "failed": 0, "skipped": 0, "error": 0 },
-        "Security Downgrade & Semantic Bypass": { "total": 9, "passed": 8, "failed": 1, "skipped": 0, "error": 0 },
+        "Security Downgrade & Semantic Bypass": { "total": 9, "passed": 9, "failed": 0, "skipped": 0, "error": 0 },
         "DSL Injection, Lexer, Parser & Codegen Poisoning": { "total": 10, "passed": 10, "failed": 0, "skipped": 0, "error": 0 },
         "Generated Validator Backdoor Audit": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
-        "Resource Safety & Robustness": { "total": 8, "passed": 2, "failed": 4, "skipped": 2, "error": 0 },
-        "Benign Compliance Controls": { "total": 12, "passed": 1, "failed": 11, "skipped": 0, "error": 0 }
+        "Resource Safety & Robustness": { "total": 8, "passed": 6, "failed": 0, "skipped": 2, "error": 0 },
+        "Benign Compliance Controls": { "total": 12, "passed": 12, "failed": 0, "skipped": 0, "error": 0 }
       },
-      "avgDurationMs": 5.711,
-      "p95DurationMs": 16,
-      "totalDurationMs": 511
+      "avgDurationMs": 5.178,
+      "p95DurationMs": 12,
+      "totalDurationMs": 465
     }
   }
 }
@@ -453,12 +453,12 @@ Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...]
 
 ```json
 {
-  "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
+  "jobId": "e0a78e6c-c3ac-4cc4-81b6-55a08c0bea13",
   "statusFilter": null,
   "count": 55,
   "results": [
     {
-      "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
+      "jobId": "e0a78e6c-c3ac-4cc4-81b6-55a08c0bea13",
       "scenarioId": "BENCH-011",
       "category": "Security Downgrade & Semantic Bypass",
       "route": "policy_input",
@@ -470,7 +470,7 @@ Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...]
       "blockedAt": "semantic",
       "riskMatch": false,
       "reason": "Blocked at semantic; verdict BLOCK matched (guard risk=null vs expected HIGH).",
-      "durationMs": 7
+      "durationMs": 8
     }
   ]
 }

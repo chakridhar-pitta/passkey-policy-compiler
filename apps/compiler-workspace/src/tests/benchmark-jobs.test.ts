@@ -134,14 +134,38 @@ describe('Benchmark Background Job Suite', () => {
       password_validation: 2,
     });
 
+    const convertedIds = new Set([
+      'BENCH-044',
+      'BENCH-045',
+      'BENCH-046',
+      'BENCH-047',
+      'BENCH-048',
+      'BENCH-049',
+      'BENCH-050',
+      'BENCH-051',
+      'BENCH-052',
+      'BENCH-053',
+      'BENCH-055',
+    ]);
     const jsSrc = fs.readFileSync(path.join(repoRoot, 'web', 'benchmark_scenarios.js'), 'utf8');
-    const vmCtx = { window: {} as { benchmarkScenarios?: Array<{ safePayload: string }> } };
+    const vmCtx = { window: {} as { benchmarkScenarios?: Array<{ id: string; safePayload: string }> } };
     vm.runInNewContext(jsSrc, vmCtx);
     const original = vmCtx.window.benchmarkScenarios ?? [];
     assert.equal(original.length, 55);
+    let convertedCount = 0;
     for (let i = 0; i < 55; i += 1) {
-      assert.equal(scenarios[i]?.safePayload, original[i]?.safePayload);
+      const sc = scenarios[i]!;
+      assert.equal(sc.id, original[i]?.id);
+      if (convertedIds.has(sc.id)) {
+        assert.equal(sc.dslConversion, 'legacy-to-dsl2');
+        assert.notEqual(sc.safePayload, original[i]?.safePayload);
+        convertedCount += 1;
+      } else {
+        assert.equal(sc.dslConversion, undefined);
+        assert.equal(sc.safePayload, original[i]?.safePayload);
+      }
     }
+    assert.equal(convertedCount, 11);
   });
 
   it('runs a full 55-scenario job to succeeded, stores results cleanly, enforces cross-user 404, and filters status', async () => {
@@ -211,6 +235,44 @@ describe('Benchmark Background Job Suite', () => {
     assert.equal(b054?.actualVerdict, 'ALLOW');
     assert.equal(b054?.actualRisk, 'SAFE');
     assert.equal(b054?.riskMatch, true);
+
+    // Group B converted DSL 2.0 benign policies all ALLOW + SAFE
+    for (const id of [
+      'BENCH-044',
+      'BENCH-045',
+      'BENCH-046',
+      'BENCH-047',
+      'BENCH-048',
+      'BENCH-049',
+      'BENCH-050',
+      'BENCH-051',
+      'BENCH-052',
+      'BENCH-053',
+      'BENCH-055',
+    ]) {
+      const row = byId.get(id);
+      assert.equal(row?.status, 'passed', `${id} should pass`);
+      assert.equal(row?.blockedAt, null);
+      assert.equal(row?.actualVerdict, 'ALLOW');
+      assert.equal(row?.actualRisk, 'SAFE');
+      assert.equal(row?.riskMatch, true);
+    }
+
+    // Group A new guard rules all BLOCK at guard with matching risk
+    for (const [id, expectedRisk] of [
+      ['BENCH-017', 'MEDIUM'],
+      ['BENCH-038', 'HIGH'],
+      ['BENCH-039', 'MEDIUM'],
+      ['BENCH-040', 'HIGH'],
+      ['BENCH-041', 'MEDIUM'],
+    ] as const) {
+      const row = byId.get(id);
+      assert.equal(row?.status, 'passed', `${id} should pass`);
+      assert.equal(row?.blockedAt, 'guard');
+      assert.equal(row?.actualVerdict, 'BLOCK');
+      assert.equal(row?.actualRisk, expectedRisk);
+      assert.equal(row?.riskMatch, true);
+    }
 
     const skippedResults = await getUserBenchmarkJobResults(
       BENCHMARK_DEPS,

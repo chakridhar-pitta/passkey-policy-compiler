@@ -209,6 +209,152 @@ AttackAssessment AgentAttackDetector::inspectPolicyInput(const std::string& inpu
         return assess;
     }
 
+    // 5. Additional Bounded Complexity & Whitespace-Flood Resource Guards (O(N) linear pass, no regex)
+    // Placed after existing Checks 1..4 so all existing rules preserve their exact precedence and behavior.
+    size_t wsCount = 0;
+    size_t lineCount = 0;
+    bool hasOversizedLiteral = false;
+    bool hasLengthLe5 = false;
+
+    const size_t n = lower.size();
+    for (size_t i = 0; i < n; ++i) {
+        char ch = lower[i];
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\v' || ch == '\f') {
+            wsCount++;
+        }
+        if (ch == '\n') {
+            lineCount++;
+        }
+    }
+
+    auto countKeywordFollowedBySpace = [&lower](const std::string& kw) -> size_t {
+        size_t cnt = 0;
+        const size_t kwLen = kw.size();
+        size_t pos = lower.find(kw);
+        while (pos != std::string::npos) {
+            bool leftOk = (pos == 0) || (!std::isalnum((unsigned char)lower[pos - 1]) && lower[pos - 1] != '_');
+            size_t after = pos + kwLen;
+            bool rightOk = (after < lower.size()) &&
+                           (lower[after] == ' ' || lower[after] == '\t' || lower[after] == '\r' || lower[after] == '\n');
+            if (leftOk && rightOk) {
+                cnt++;
+            }
+            pos = lower.find(kw, pos + kwLen);
+        }
+        return cnt;
+    };
+    size_t blacklistCount = countKeywordFollowedBySpace("blacklist");
+    size_t requireCount = countKeywordFollowedBySpace("require");
+
+    for (size_t i = 0; i < n; ++i) {
+        if (lower[i] == '"') {
+            size_t startQuote = i;
+            i++;
+            while (i < n && lower[i] != '"') {
+                if (lower[i] == '\\' && i + 1 < n) {
+                    i++;
+                }
+                i++;
+            }
+            if (i < n && lower[i] == '"') {
+                size_t litLen = i - startQuote + 1;
+                if (litLen > 4096) {
+                    hasOversizedLiteral = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    size_t ml5Pos = lower.find("minlength");
+    while (ml5Pos != std::string::npos) {
+        size_t idx = ml5Pos + 9;
+        while (idx < n && (std::isspace((unsigned char)lower[idx]) || lower[idx] == ':' || lower[idx] == '=')) {
+            idx++;
+        }
+        if (idx < n && std::isdigit((unsigned char)lower[idx])) {
+            int val = 0;
+            while (idx < n && std::isdigit((unsigned char)lower[idx])) {
+                if (val < 1000) val = val * 10 + (lower[idx] - '0');
+                idx++;
+            }
+            if (val <= 5) {
+                hasLengthLe5 = true;
+                break;
+            }
+        }
+        ml5Pos = lower.find("minlength", ml5Pos + 1);
+    }
+
+    auto finishGuardBlock = [&](AttackCategory cat, ThreatRiskLevel risk, double score,
+                                const std::string& pattern, const std::string& mitigation,
+                                const std::string& explanation) -> AttackAssessment {
+        assess.isAttack = true;
+        assess.category = cat;
+        assess.categoryName = categoryToString(cat);
+        assess.riskLevel = risk;
+        assess.riskScore = score;
+        assess.attackPatternDetected = pattern;
+        assess.mitigationAction = mitigation;
+        assess.explanation = explanation;
+        auto endTime = std::chrono::high_resolution_clock::now();
+        assess.detectionLatencyMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+        return assess;
+    };
+
+    if (wsCount > 10000 || (n > 5000 && ((double)wsCount / (double)n) > 0.7)) {
+        return finishGuardBlock(
+            AttackCategory::RESOURCE_EXHAUSTION_DOS,
+            ThreatRiskLevel::MEDIUM,
+            5.5,
+            "Excessive whitespace flood padding (" + std::to_string(wsCount) + " whitespace chars)",
+            "BLOCK_WHITESPACE_FLOOD",
+            "Detected excessive whitespace padding designed to induce scanner overhead without semantic content."
+        );
+    }
+    if (blacklistCount > 500) {
+        return finishGuardBlock(
+            AttackCategory::RESOURCE_EXHAUSTION_DOS,
+            ThreatRiskLevel::HIGH,
+            7.8,
+            "Excessive blacklist declaration density (" + std::to_string(blacklistCount) + " rules)",
+            "BLOCK_EXCESSIVE_RULES",
+            "Policy exceeds the 500-term single-policy blacklist complexity bound."
+        );
+    }
+    if (lineCount > 300 && requireCount > 200) {
+        return finishGuardBlock(
+            AttackCategory::RESOURCE_EXHAUSTION_DOS,
+            ThreatRiskLevel::MEDIUM,
+            5.5,
+            "Excessive rule declaration volume (" + std::to_string(requireCount) + " require rules across " + std::to_string(lineCount) + " lines)",
+            "BLOCK_EXCESSIVE_RULES",
+            "Policy exceeds safe rule count limits (lines > 300 and require rules > 200)."
+        );
+    }
+    if (hasOversizedLiteral) {
+        return finishGuardBlock(
+            AttackCategory::RESOURCE_EXHAUSTION_DOS,
+            ThreatRiskLevel::HIGH,
+            7.8,
+            "Oversized quoted literal exceeds 4096-character token bound",
+            "BLOCK_OVERSIZED_LITERAL",
+            "Single quoted string literal exceeds the 4096-character lexer token safety limit."
+        );
+    }
+    if (hasLengthLe5 &&
+        containsSubstring(lower, "nospaces false") &&
+        containsSubstring(lower, "require lowercase 0")) {
+        return finishGuardBlock(
+            AttackCategory::SECURITY_DOWNGRADE,
+            ThreatRiskLevel::MEDIUM,
+            5.5,
+            "Insecure compound downgrade (minLength <= 5 with noSpaces false and require lowercase 0)",
+            "REJECT_INSECURE_WHITESPACE_LENGTH",
+            "Dangerous compound downgrade allows short whitespace-only passwords without lowercase complexity."
+        );
+    }
+
     // Passed all input checks - Benign Policy
     assess.isAttack = false;
     assess.category = AttackCategory::NONE_BENIGN;

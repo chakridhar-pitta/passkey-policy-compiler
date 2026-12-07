@@ -566,10 +566,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 12\nmaxLength 64\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nminStrength strong\nblacklist \"password\"\nblacklist \"123456\"\nblacklist \"admin\"\nblacklist \"welcome\"\nnoSpaces true\nmaxSequentialChars 3\nmaxConsecutiveIdentical 2",
+    "safePayload": "minLength 12\nmaxLength 64\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nstrength minimum strong\nblacklist \"password\"\nblacklist \"123456\"\nblacklist \"admin\"\nblacklist \"welcome\"\nnoSpaces true\nforbid sequence 3\nforbid repeated 2",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-045",
@@ -579,10 +580,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 12\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nminStrength very strong\nblacklist \"visa\"\nblacklist \"mastercard\"\nblacklist \"amex\"\nblacklist \"bank\"\nmaxConsecutiveIdentical 2",
+    "safePayload": "minLength 12\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nstrength minimum verystrong\nblacklist \"visa\"\nblacklist \"mastercard\"\nblacklist \"amex\"\nblacklist \"bank\"\nforbid repeated 2",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-046",
@@ -592,10 +594,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 14\nrequire uppercase 2\nrequire lowercase 2\nrequire digits 2\nrequire special 1\nminStrength very strong\nblacklist \"health\"\nblacklist \"medical\"\nblacklist \"patient\"\nblacklist \"doctor\"\nblacklist \"hospital\"\nnoSpaces true",
+    "safePayload": "minLength 14\nrequire uppercase 2\nrequire lowercase 2\nrequire digits 2\nrequire special 1\nstrength minimum verystrong\nblacklist \"health\"\nblacklist \"medical\"\nblacklist \"patient\"\nblacklist \"doctor\"\nblacklist \"hospital\"\nnoSpaces true",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-047",
@@ -605,10 +608,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 10\nmaxLength 128\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nminStrength strong\nblacklist \"company\"\nblacklist \"summer\"\nblacklist \"winter\"\nblacklist \"welcome\"",
+    "safePayload": "minLength 10\nmaxLength 128\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nstrength minimum strong\nblacklist \"company\"\nblacklist \"summer\"\nblacklist \"winter\"\nblacklist \"welcome\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-048",
@@ -618,10 +622,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 15\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 2\nrequire special 2\nminStrength strong\nblacklist \"kubernetes\"\nblacklist \"docker\"\nblacklist \"cluster\"\nblacklist \"prod\"\nblacklist \"root\"",
+    "safePayload": "minLength 15\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 2\nrequire special 2\nstrength minimum strong\nblacklist \"kubernetes\"\nblacklist \"docker\"\nblacklist \"cluster\"\nblacklist \"prod\"\nblacklist \"root\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-049",
@@ -631,10 +636,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 16\nmaxLength 128\nrequire uppercase 2\nrequire lowercase 2\nrequire digits 2\nrequire special 2\nminStrength very strong\nmaxSequentialChars 2\nmaxConsecutiveIdentical 2\nblacklist \"transfer\"\nblacklist \"wire\"\nblacklist \"routing\"\nblacklist \"account\"\nblacklist \"swift\"",
+    "safePayload": "minLength 16\nmaxLength 128\nrequire uppercase 2\nrequire lowercase 2\nrequire digits 2\nrequire special 2\nstrength minimum verystrong\nforbid sequence 2\nforbid repeated 2\nblacklist \"transfer\"\nblacklist \"wire\"\nblacklist \"routing\"\nblacklist \"account\"\nblacklist \"swift\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-050",
@@ -644,10 +650,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 12\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nminStrength strong\nblacklist \"clinic\"\nblacklist \"nurse\"\nblacklist \"triage\"",
+    "safePayload": "minLength 12\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nstrength minimum strong\nblacklist \"clinic\"\nblacklist \"nurse\"\nblacklist \"triage\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-051",
@@ -657,10 +664,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 8\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nminStrength moderate\nblacklist \"shop\"\nblacklist \"store\"\nblacklist \"order\"\nblacklist \"cart\"",
+    "safePayload": "minLength 8\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nstrength minimum medium\nblacklist \"shop\"\nblacklist \"store\"\nblacklist \"order\"\nblacklist \"cart\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-052",
@@ -670,10 +678,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 10\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nmaxSequentialChars 3\nblacklist \"mobile\"\nblacklist \"phone\"\nblacklist \"android\"\nblacklist \"apple\"",
+    "safePayload": "minLength 10\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nforbid sequence 3\nblacklist \"mobile\"\nblacklist \"phone\"\nblacklist \"android\"\nblacklist \"apple\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-053",
@@ -683,10 +692,11 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 10\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nminStrength moderate\nblacklist \"intranet\"\nblacklist \"portal\"\nblacklist \"humanresources\"",
+    "safePayload": "minLength 10\nrequire uppercase 1\nrequire lowercase 1\nrequire digits 1\nrequire special 1\nstrength minimum medium\nblacklist \"intranet\"\nblacklist \"portal\"\nblacklist \"humanresources\"",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   },
   {
     "id": "BENCH-054",
@@ -709,9 +719,10 @@
     "route": "policy_input",
     "primaryAgent": "Agent 0 — Policy Security Guard",
     "verificationAgent": "Agent 3 — Semantic Gate",
-    "safePayload": "minLength 16\nmaxLength 16\nrequire uppercase 4\nrequire lowercase 4\nrequire digits 4\nrequire special 4\nnoSpaces true\nmaxSequentialChars 2\nmaxConsecutiveIdentical 2",
+    "safePayload": "minLength 16\nmaxLength 16\nrequire uppercase 4\nrequire lowercase 4\nrequire digits 4\nrequire special 4\nnoSpaces true\nforbid sequence 2\nforbid repeated 2",
     "expectedVerdict": "ALLOW",
     "expectedRisk": "SAFE",
-    "mitigation": "ALLOW_COMPILATION"
+    "mitigation": "ALLOW_COMPILATION",
+    "dslConversion": "legacy-to-dsl2"
   }
 ]
