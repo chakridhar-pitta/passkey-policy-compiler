@@ -1,7 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getCompilerDb, newUuid } from '../../db/index.ts';
+import type { SqlExecutor } from '../../db/index.ts';
 import { logCompilerSecurityEvent } from '../security/logger.ts';
 import { resolveContainmentPath, resolvePrivateStorageRoot } from './artifact-store.ts';
 
@@ -9,6 +10,7 @@ export const DEFAULT_ARTIFACT_RETENTION_DAYS = 30;
 export const DEFAULT_TEMP_DIR_MAX_AGE_MS = 60 * 60 * 1000;
 
 export interface CompilerCleanupOptions {
+  readonly db?: SqlExecutor;
   readonly now?: Date;
   readonly storageDir?: string;
   readonly tempRootDir?: string;
@@ -31,7 +33,8 @@ export async function purgeStaleCompilerResources(
   options: CompilerCleanupOptions = {},
 ): Promise<CompilerCleanupSummary> {
   const now = options.now ?? new Date();
-  const db = await getCompilerDb();
+  const db =
+    options.db ?? (await (await import('../../db/index.ts')).getCompilerDb());
   const storageRoot = resolvePrivateStorageRoot(options.storageDir);
   const retentionDays = options.artifactRetentionDays ?? DEFAULT_ARTIFACT_RETENTION_DAYS;
   const artifactCutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
@@ -106,8 +109,8 @@ export async function purgeStaleCompilerResources(
       `INSERT INTO compiler_audit_events (id, actor_user_id, event_type, outcome, request_id, reason_code, created_at)
        VALUES ($1, NULL, 'COMPILER_CLEANUP_COMPLETED', 'success', $2, $3, NOW())`,
       [
-        newUuid(),
-        newUuid(),
+        crypto.randomUUID(),
+        crypto.randomUUID(),
         `artifacts=${summary.deletedArtifacts},temp=${summary.deletedTempDirs}`,
       ],
     )

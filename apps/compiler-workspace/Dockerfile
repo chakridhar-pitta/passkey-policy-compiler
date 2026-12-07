@@ -50,9 +50,12 @@ RUN addgroup --system --gid 1001 nodejs && \
 COPY --from=builder --chown=nextjs:nodejs /workspace/apps/compiler-workspace/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /workspace/apps/compiler-workspace/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /workspace/apps/compiler-workspace/src/db ./src/db
+COPY --from=builder --chown=nextjs:nodejs /workspace/apps/compiler-workspace/src/env.ts ./src/env.ts
+COPY --from=builder --chown=nextjs:nodejs /workspace/apps/compiler-workspace/src/lib ./src/lib
 COPY --from=cpp-builder --chown=nextjs:nodejs /build/out/policy_compiler /app/bin/policy_compiler
 COPY --chown=nextjs:nodejs data/breach_corpus.txt data/dictionary.txt /app/data/
 COPY --chown=nextjs:nodejs data/datasets /app/data/datasets
+COPY --chown=nextjs:nodejs tests/data /app/tests/data
 
 RUN chmod 0755 /app/bin/policy_compiler && \
     mkdir -p /var/lib/compiler-artifacts && chown -R nextjs:nodejs /var/lib/compiler-artifacts
