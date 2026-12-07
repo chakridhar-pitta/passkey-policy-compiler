@@ -45,7 +45,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/src/db/migrate.mjs ./src/db/migra
 COPY --from=prod-deps --chown=nextjs:nodejs /app/node_modules/drizzle-orm ./node_modules/drizzle-orm
 COPY --from=prod-deps --chown=nextjs:nodejs /app/node_modules/pg ./node_modules/pg
 COPY --from=builder --chown=nextjs:nodejs /app/docker/entrypoint.sh ./docker/entrypoint.sh
-RUN chmod 0755 ./docker/entrypoint.sh
+RUN sed -i 's/\r$//' ./docker/entrypoint.sh && chmod 0755 ./docker/entrypoint.sh
 
 USER nextjs
 

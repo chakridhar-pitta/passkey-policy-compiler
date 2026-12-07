@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- legacy dialect, not served; see DSL 2.0 -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -1907,7 +1908,7 @@
                 <span class="status-symbol" id="bannerSymbol">⏳</span>
                 <div>
                   <div class="status-text-title" id="bannerTitle">Awaiting Compilation</div>
-                  <div class="status-text-sub" id="bannerSub">Click [Compile Pipeline] to trigger the 7-agent verification cycle</div>
+                  <div class="status-text-sub" id="bannerSub">Click [Compile Pipeline] to trigger the 8-agent verification cycle</div>
                 </div>
               </div>
               <div class="banner-metrics">
@@ -5081,7 +5082,7 @@ int main() {
       banner.className = 'compilation-status-banner success';
       document.getElementById('bannerSymbol').textContent = '✓';
       document.getElementById('bannerTitle').textContent = 'Compilation Successful';
-      document.getElementById('bannerSub').textContent = 'All 7 stages passed — ready for password testing & evaluation';
+      document.getElementById('bannerSub').textContent = 'All 8 stages passed — ready for password testing & evaluation';
       pill.innerHTML = '<span style="color:#34d399">STATUS: COMPILED</span>';
     } else {
       banner.className = 'compilation-status-banner error';
@@ -8389,7 +8390,7 @@ Zero False Rejections Guaranteed!`);
     // Status
     const compBanner = document.getElementById('compilationBanner');
     const isCompSuccess = compBanner ? compBanner.classList.contains('success') : false;
-    const compStatus = !isCompiled ? 'Not Compiled' : (isCompSuccess ? 'SUCCESS (All 7 Stages Passed)' : 'STOPPED (Compilation Error)');
+    const compStatus = !isCompiled ? 'Not Compiled' : (isCompSuccess ? 'SUCCESS (All 8 Stages Passed)' : 'STOPPED (Compilation Error)');
     
     // Character breakdown & patterns if password present
     let charComp = { up: 0, lo: 0, di: 0, sp: 0, ws: 0, total: pw.length };
