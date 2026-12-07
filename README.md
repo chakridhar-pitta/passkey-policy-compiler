@@ -50,6 +50,20 @@ g++ -std=c++14 -O2 -I src src/*.cpp -o policy_compiler.exe
 
 ---
 
+## 🚀 Run the project
+
+One-command local Docker deployment (builds `passkey-auth:latest` and `passkey-compiler-workspace:latest`, generates gitignored `.env.local` if missing, starts PostgreSQL + Passkey Auth + Compiler Workspace + Caddy, and waits for **4/4 healthy**):
+
+```powershell
+pwsh -File scripts/demo.ps1
+# Or on Windows PowerShell 5.1:
+powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
+```
+
+Once healthy, open `https://app.localtest.me/register` to enroll a passkey and launch `https://app.localtest.me/compiler`. See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the presenter click path and honest known gaps.
+
+---
+
 ## 🏗️ Compiler Pipeline & 8 Agents
 
 The compiler decomposes policy synthesis into **8 specialized autonomous agents** executing a formal **O-A-D-A-V** loop (*Observe, Analyze, Decide, Act, Verify*), safeguarded by **Dual Security Gates**:
