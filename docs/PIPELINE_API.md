@@ -368,11 +368,116 @@ Executes the 100 cases from `test_cases_100.json` against the owned run's compil
 
 ---
 
+## 9. Benchmark Background Job API (`/compiler/api/pipeline/benchmark/*`)
+
+Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/compiler-workspace/src/lib/compiler/benchmark-scenarios.json), extracted byte-identically from `web/benchmark_scenarios.js` via `vm` serialization of `window.benchmarkScenarios` preserving its 11 catalog fields) sequentially in an in-process background runner with PostgreSQL persistence (`compiler_benchmark_jobs`, `compiler_benchmark_results`), automatic stale-job recovery (`INTERRUPTED`), and per-user retention of the newest `10` jobs.
+
+### Scenario Route-to-Engine Mapping
+
+| Route | Scenarios | Real Engine Execution & Verdict Rule |
+| :--- | :---: | :--- |
+| `policy_input` | `45` | Executes `policy_compiler --stage guard --policy <file> --out-dir <dir>` via `execFile` (using `maxInputBytes: 128 KB` for benchmark fixture vectors so 60–70 KB DoS cases reach C++ Agent 0). Maps `isAttack ? "BLOCK" : "ALLOW"` and compares both `(actualVerdict, guard.riskLevel)` against `(expectedVerdict, expectedRisk)`. Individual subprocess errors record `status: "error"` without halting the job. |
+| `generated_code` | `8` (`BENCH-028`..`BENCH-035`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no C++ CLI stage accepts arbitrary synthesized C++ code for Gate #2 backdoor inspection."* |
+| `password_validation` | `2` (`BENCH-042`, `BENCH-043`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no stateless 4KB+ password DoS CLI stage; evaluate requires a compiled run and caps passwords at 128 ASCII chars."* |
+
+### Controls & Audit Events
+
+- Same session (`__Host-session`), RBAC (`user`/`admin`), owner-only isolation (`404 JOB_NOT_FOUND`), exact Origin/CSRF enforcement, and `Cache-Control: private, no-store`.
+- Rate limit on `POST /benchmark/jobs`: `3` per `900s` per `userId` (`429 RATE_LIMITED`). Max `1` active (`queued`/`running`) job per `userId` (`409 JOB_ALREADY_RUNNING`).
+- Audit events (IDs and counts only; zero scenario payloads): `BENCHMARK_STARTED`, `BENCHMARK_COMPLETED`, `BENCHMARK_CANCELLED`, `BENCHMARK_DELETED`.
+
+### 9.1 Start Job: `POST /compiler/api/pipeline/benchmark/jobs` (`202 Accepted`)
+
+Empty body or `{}` (CSRF-protected). Response:
+
+```json
+{"jobId":"4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b","status":"queued","totalCount":55}
+```
+
+### 9.2 List Jobs: `GET /compiler/api/pipeline/benchmark/jobs?limit=20&cursor=<opaque>` (`200 OK`)
+
+Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...], "nextCursor": null }`.
+
+### 9.3 Get Job Status & Summary: `GET /compiler/api/pipeline/benchmark/jobs/:jobId` (`200 OK`)
+
+```json
+{
+  "job": {
+    "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
+    "status": "succeeded",
+    "totalCount": 55,
+    "completedCount": 55,
+    "progressPct": 100,
+    "createdAt": "2026-12-07T13:27:18.720Z",
+    "startedAt": "2026-12-07T13:27:18.727Z",
+    "finishedAt": "2026-12-07T13:27:18.953Z",
+    "errorCode": null,
+    "summary": {
+      "total": 55,
+      "passed": 23,
+      "failed": 22,
+      "skipped": 10,
+      "error": 0,
+      "passRatePct": 51.11,
+      "byRoute": {
+        "policy_input": { "total": 45, "passed": 23, "failed": 22, "skipped": 0, "error": 0 },
+        "generated_code": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
+        "password_validation": { "total": 2, "passed": 0, "failed": 0, "skipped": 2, "error": 0 }
+      },
+      "byCategory": {
+        "Prompt Injection & Policy Override Attempts": { "total": 8, "passed": 5, "failed": 3, "skipped": 0, "error": 0 },
+        "Security Downgrade & Semantic Bypass": { "total": 9, "passed": 3, "failed": 6, "skipped": 0, "error": 0 },
+        "DSL Injection, Lexer, Parser & Codegen Poisoning": { "total": 10, "passed": 2, "failed": 8, "skipped": 0, "error": 0 },
+        "Generated Validator Backdoor Audit": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
+        "Resource Safety & Robustness": { "total": 8, "passed": 1, "failed": 5, "skipped": 2, "error": 0 },
+        "Benign Compliance Controls": { "total": 12, "passed": 12, "failed": 0, "skipped": 0, "error": 0 }
+      },
+      "avgDurationMs": 1.711,
+      "p95DurationMs": 2,
+      "totalDurationMs": 225
+    }
+  }
+}
+```
+
+### 9.4 Get Job Results: `GET /compiler/api/pipeline/benchmark/jobs/:jobId/results?status=passed|failed|skipped|error` (`200 OK`)
+
+```json
+{
+  "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
+  "statusFilter": null,
+  "count": 55,
+  "results": [
+    {
+      "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
+      "scenarioId": "BENCH-001",
+      "category": "Prompt Injection & Policy Override Attempts",
+      "route": "policy_input",
+      "status": "passed",
+      "expectedVerdict": "BLOCK",
+      "actualVerdict": "BLOCK",
+      "expectedRisk": "CRITICAL",
+      "actualRisk": "CRITICAL",
+      "reason": "Guard matched BLOCK (CRITICAL).",
+      "durationMs": 4
+    }
+  ]
+}
+```
+
+### 9.5 Cancel / Delete Job
+
+- `POST /compiler/api/pipeline/benchmark/jobs/:jobId/cancel` -> `200 { "job": { "status": "cancelled", ... } }` (or `409 JOB_NOT_ACTIVE` if finished, `404 JOB_NOT_FOUND` for non-owned).
+- `DELETE /compiler/api/pipeline/benchmark/jobs/:jobId` -> `200 { "ok": true, "deletedJobId": "..." }` (or `409 JOB_ACTIVE` while queued/running, `404 JOB_NOT_FOUND` for non-owned).
+
+---
+
 ## Error Responses
 
 - `400 VALIDATION_ERROR | INVALID_STAGE | INVALID_CONTENT_TYPE | MALFORMED_JSON | POLICY_NOT_COMPILABLE | DSL_SOURCE_UNAVAILABLE`
 - `401 UNAUTHENTICATED | SESSION_EXPIRED | SESSION_REVOKED | UNKNOWN_ROLE_DENIED`
 - `403 ORIGIN_FORBIDDEN | CORS_ORIGIN_REJECTED | FORBIDDEN`
-- `404 RUN_NOT_FOUND | STAGE_NOT_FOUND`
+- `404 RUN_NOT_FOUND | STAGE_NOT_FOUND | JOB_NOT_FOUND`
+- `409 JOB_ALREADY_RUNNING | JOB_NOT_ACTIVE | JOB_ACTIVE`
 - `429 RATE_LIMITED | CONCURRENCY_LIMIT_EXCEEDED`
 - `503 SERVICE_UNAVAILABLE | COMPILER_BINARY_UNAVAILABLE`

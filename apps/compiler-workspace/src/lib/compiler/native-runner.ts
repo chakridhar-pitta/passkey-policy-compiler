@@ -88,15 +88,15 @@ export interface NativeStageExecutionResult {
   readonly telemetry: AgentTelemetryRecord[];
 }
 
-export function validateNativeDslInput(dslSource: string): string {
+export function validateNativeDslInput(dslSource: string, maxBytes = MAX_NATIVE_DSL_BYTES): string {
   if (typeof dslSource !== 'string' || dslSource.trim().length === 0) {
     throw new NativeRunnerValidationError('EMPTY_DSL', 'Policy DSL input is required.');
   }
   const bytes = Buffer.byteLength(dslSource, 'utf8');
-  if (bytes > MAX_NATIVE_DSL_BYTES) {
+  if (bytes > maxBytes) {
     throw new NativeRunnerValidationError(
       'DSL_TOO_LARGE',
-      `Policy DSL exceeds maximum ${MAX_NATIVE_DSL_BYTES} byte limit.`,
+      `Policy DSL exceeds maximum ${maxBytes} byte limit.`,
     );
   }
   if (!ASCII_PRINTABLE_OR_WS_REGEX.test(dslSource)) {
@@ -248,13 +248,14 @@ export async function runNativeStage(opts: {
   dataDir?: string;
   approvedRepair?: 'A' | 'B';
   emitDetails?: boolean;
+  maxInputBytes?: number;
 }): Promise<NativeStageExecutionResult> {
   assertBinaryAllowed(opts.binaryPath);
   if (!ALLOWLISTED_STAGES.has(opts.stage)) {
     throw new Error('Requested compiler stage is not allowlisted.');
   }
 
-  const dsl = validateNativeDslInput(opts.validatedDsl);
+  const dsl = validateNativeDslInput(opts.validatedDsl, opts.maxInputBytes ?? MAX_NATIVE_DSL_BYTES);
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler-stage-'));
   const policyFile = path.join(workDir, 'policy.dsl');
   const outDir = path.join(workDir, 'out');

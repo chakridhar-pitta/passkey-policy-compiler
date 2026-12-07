@@ -91,6 +91,36 @@ export interface DeletedCompilerRunInfo {
   readonly canDeletePolicy: boolean;
 }
 
+export type BenchmarkJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type BenchmarkResultStatus = 'passed' | 'failed' | 'skipped' | 'error';
+
+export interface SavedBenchmarkJobRecord {
+  readonly id: string;
+  readonly ownerUserId: string;
+  readonly status: BenchmarkJobStatus;
+  readonly totalCount: number;
+  readonly completedCount: number;
+  readonly createdAt: string;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly errorCode: string | null;
+  readonly summary: unknown | null;
+}
+
+export interface SavedBenchmarkResultRecord {
+  readonly jobId: string;
+  readonly scenarioId: string;
+  readonly category: string;
+  readonly route: string;
+  readonly status: BenchmarkResultStatus;
+  readonly expectedVerdict: string;
+  readonly actualVerdict: string | null;
+  readonly expectedRisk: string;
+  readonly actualRisk: string | null;
+  readonly reason: string;
+  readonly durationMs: number;
+}
+
 export const compilerSessionStore: SessionValidationStore = {
   async findSessionByTokenHash(tokenHash: string): Promise<StoredSessionRecord | null> {
     const db = await getCompilerDb();
@@ -230,6 +260,78 @@ export interface CompilerWorkspaceRepository {
     runId: string,
     ownerUserId: string,
   ): Promise<DeletedCompilerRunInfo | null>;
+  createBenchmarkJobForOwner(input: {
+    jobId: string;
+    ownerUserId: string;
+    totalCount: number;
+    createdAt: Date;
+  }): Promise<
+    | { created: true; job: SavedBenchmarkJobRecord }
+    | { created: false; conflictJobId: string }
+  >;
+  markBenchmarkJobRunning(jobId: string, startedAt: Date): Promise<boolean>;
+  saveBenchmarkScenarioResult(
+    jobId: string,
+    result: Omit<SavedBenchmarkResultRecord, 'jobId'>,
+    completedCount: number,
+  ): Promise<void>;
+  finishBenchmarkJob(input: {
+    jobId: string;
+    status: 'succeeded' | 'failed' | 'cancelled';
+    completedCount: number;
+    finishedAt: Date;
+    errorCode?: string | null;
+    summary?: unknown | null;
+  }): Promise<void>;
+  listBenchmarkJobsForOwner(
+    ownerUserId: string,
+    opts?: { limit?: number; cursor?: { createdAt: Date; id: string } | null },
+  ): Promise<{ jobs: SavedBenchmarkJobRecord[]; hasMore: boolean }>;
+  findBenchmarkJobForOwner(
+    jobId: string,
+    ownerUserId: string,
+  ): Promise<SavedBenchmarkJobRecord | null>;
+  listBenchmarkResultsForOwner(
+    jobId: string,
+    ownerUserId: string,
+    opts?: { statusFilter?: BenchmarkResultStatus | null },
+  ): Promise<SavedBenchmarkResultRecord[] | null>;
+  deleteBenchmarkJobForOwner(
+    jobId: string,
+    ownerUserId: string,
+  ): Promise<'deleted' | 'active' | 'not_found'>;
+}
+
+interface RawBenchmarkJobRow extends Record<string, unknown> {
+  id: string;
+  owner_user_id: string;
+  status: BenchmarkJobStatus;
+  total_count: number;
+  completed_count: number;
+  created_at: string | Date;
+  started_at: string | Date | null;
+  finished_at: string | Date | null;
+  error_code: string | null;
+  summary_json: unknown | null;
+}
+
+function mapBenchmarkJobRow(row: RawBenchmarkJobRow): SavedBenchmarkJobRecord {
+  const parsedSummary =
+    typeof row.summary_json === 'string'
+      ? (JSON.parse(row.summary_json) as unknown)
+      : (row.summary_json ?? null);
+  return {
+    id: row.id,
+    ownerUserId: row.owner_user_id,
+    status: row.status,
+    totalCount: Number(row.total_count),
+    completedCount: Number(row.completed_count),
+    createdAt: new Date(row.created_at).toISOString(),
+    startedAt: row.started_at ? new Date(row.started_at).toISOString() : null,
+    finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
+    errorCode: row.error_code ?? null,
+    summary: parsedSummary,
+  };
 }
 
 export const postgresCompilerRepository: CompilerWorkspaceRepository = {
@@ -796,5 +898,270 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
       canDeleteArtifact,
       canDeletePolicy,
     };
+  },
+
+  async createBenchmarkJobForOwner(input) {
+    const db = await getCompilerDb();
+    const activeRes = await db.query<{ id: string }>(
+      `SELECT id
+       FROM compiler_benchmark_jobs
+       WHERE owner_user_id = $1 AND status IN ('queued', 'running')
+       LIMIT 1`,
+      [input.ownerUserId],
+    );
+    if (activeRes.rows[0]) {
+      return { created: false, conflictJobId: activeRes.rows[0].id };
+    }
+
+    try {
+      const insertRes = await db.query<RawBenchmarkJobRow>(
+        `INSERT INTO compiler_benchmark_jobs (
+           id, owner_user_id, status, total_count, completed_count, created_at
+         ) VALUES ($1, $2, 'queued', $3, 0, $4)
+         RETURNING id, owner_user_id, status, total_count, completed_count,
+                   created_at, started_at, finished_at, error_code, summary_json`,
+        [input.jobId, input.ownerUserId, input.totalCount, input.createdAt],
+      );
+
+      // Retain only the newest 10 jobs per user (CASCADE removes associated result rows).
+      await db.query(
+        `DELETE FROM compiler_benchmark_jobs
+         WHERE id IN (
+           SELECT id
+           FROM compiler_benchmark_jobs
+           WHERE owner_user_id = $1
+             AND id <> $2
+           ORDER BY created_at DESC, id DESC
+           OFFSET 9
+         )`,
+        [input.ownerUserId, input.jobId],
+      );
+
+      const createdRow = insertRes.rows[0];
+      if (!createdRow) {
+        throw new Error('Failed to create benchmark job record.');
+      }
+      return { created: true, job: mapBenchmarkJobRow(createdRow) };
+    } catch (error) {
+      const errCode = (error as { code?: string })?.code;
+      if (errCode === '23505') {
+        const retryActive = await db.query<{ id: string }>(
+          `SELECT id FROM compiler_benchmark_jobs WHERE owner_user_id = $1 AND status IN ('queued', 'running') LIMIT 1`,
+          [input.ownerUserId],
+        );
+        return { created: false, conflictJobId: retryActive.rows[0]?.id ?? input.jobId };
+      }
+      throw error;
+    }
+  },
+
+  async markBenchmarkJobRunning(jobId: string, startedAt: Date): Promise<boolean> {
+    const db = await getCompilerDb();
+    const res = await db.query<{ id: string }>(
+      `UPDATE compiler_benchmark_jobs
+       SET status = 'running',
+           started_at = $2
+       WHERE id = $1 AND status = 'queued'
+       RETURNING id`,
+      [jobId, startedAt],
+    );
+    return res.rows.length > 0;
+  },
+
+  async saveBenchmarkScenarioResult(jobId, result, completedCount): Promise<void> {
+    const db = await getCompilerDb();
+    await db.query(
+      `INSERT INTO compiler_benchmark_results (
+         job_id, scenario_id, category, route, status,
+         expected_verdict, actual_verdict, expected_risk, actual_risk,
+         reason, duration_ms
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (job_id, scenario_id) DO UPDATE SET
+         status = EXCLUDED.status,
+         actual_verdict = EXCLUDED.actual_verdict,
+         actual_risk = EXCLUDED.actual_risk,
+         reason = EXCLUDED.reason,
+         duration_ms = EXCLUDED.duration_ms`,
+      [
+        jobId,
+        result.scenarioId,
+        result.category,
+        result.route,
+        result.status,
+        result.expectedVerdict,
+        result.actualVerdict,
+        result.expectedRisk,
+        result.actualRisk,
+        result.reason,
+        result.durationMs,
+      ],
+    );
+    await db.query(
+      `UPDATE compiler_benchmark_jobs
+       SET completed_count = $2
+       WHERE id = $1`,
+      [jobId, completedCount],
+    );
+  },
+
+  async finishBenchmarkJob(input): Promise<void> {
+    const db = await getCompilerDb();
+    const summaryStr = input.summary ? JSON.stringify(input.summary) : null;
+    await db.query(
+      `UPDATE compiler_benchmark_jobs
+       SET status = $2,
+           completed_count = $3,
+           finished_at = $4,
+           error_code = $5,
+           summary_json = $6::jsonb
+       WHERE id = $1`,
+      [
+        input.jobId,
+        input.status,
+        input.completedCount,
+        input.finishedAt,
+        input.errorCode ?? null,
+        summaryStr,
+      ],
+    );
+  },
+
+  async listBenchmarkJobsForOwner(ownerUserId, opts) {
+    const db = await getCompilerDb();
+    const limit = Math.min(Math.max(opts?.limit ?? 20, 1), 50);
+    const fetchLimit = limit + 1;
+    const cursor = opts?.cursor ?? null;
+
+    const res = cursor
+      ? await db.query<RawBenchmarkJobRow>(
+          `SELECT id, owner_user_id, status, total_count, completed_count,
+                  created_at, started_at, finished_at, error_code, summary_json
+           FROM compiler_benchmark_jobs
+           WHERE owner_user_id = $1
+             AND (created_at < $2 OR (created_at = $2 AND id < $3))
+           ORDER BY created_at DESC, id DESC
+           LIMIT $4`,
+          [ownerUserId, cursor.createdAt, cursor.id, fetchLimit],
+        )
+      : await db.query<RawBenchmarkJobRow>(
+          `SELECT id, owner_user_id, status, total_count, completed_count,
+                  created_at, started_at, finished_at, error_code, summary_json
+           FROM compiler_benchmark_jobs
+           WHERE owner_user_id = $1
+           ORDER BY created_at DESC, id DESC
+           LIMIT $2`,
+          [ownerUserId, fetchLimit],
+        );
+
+    const hasMore = res.rows.length > limit;
+    const sliced = hasMore ? res.rows.slice(0, limit) : res.rows;
+    return {
+      jobs: sliced.map(mapBenchmarkJobRow),
+      hasMore,
+    };
+  },
+
+  async findBenchmarkJobForOwner(jobId, ownerUserId) {
+    const db = await getCompilerDb();
+    const res = await db.query<RawBenchmarkJobRow>(
+      `SELECT id, owner_user_id, status, total_count, completed_count,
+              created_at, started_at, finished_at, error_code, summary_json
+       FROM compiler_benchmark_jobs
+       WHERE id = $1 AND owner_user_id = $2
+       LIMIT 1`,
+      [jobId, ownerUserId],
+    );
+    const row = res.rows[0];
+    return row ? mapBenchmarkJobRow(row) : null;
+  },
+
+  async listBenchmarkResultsForOwner(jobId, ownerUserId, opts) {
+    const db = await getCompilerDb();
+    const ownerRes = await db.query<{ id: string }>(
+      `SELECT id FROM compiler_benchmark_jobs WHERE id = $1 AND owner_user_id = $2 LIMIT 1`,
+      [jobId, ownerUserId],
+    );
+    if (!ownerRes.rows[0]) {
+      return null;
+    }
+
+    const statusFilter = opts?.statusFilter ?? null;
+    const res = statusFilter
+      ? await db.query<{
+          job_id: string;
+          scenario_id: string;
+          category: string;
+          route: string;
+          status: BenchmarkResultStatus;
+          expected_verdict: string;
+          actual_verdict: string | null;
+          expected_risk: string;
+          actual_risk: string | null;
+          reason: string;
+          duration_ms: number;
+        }>(
+          `SELECT job_id, scenario_id, category, route, status,
+                  expected_verdict, actual_verdict, expected_risk, actual_risk,
+                  reason, duration_ms
+           FROM compiler_benchmark_results
+           WHERE job_id = $1 AND status = $2
+           ORDER BY scenario_id ASC`,
+          [jobId, statusFilter],
+        )
+      : await db.query<{
+          job_id: string;
+          scenario_id: string;
+          category: string;
+          route: string;
+          status: BenchmarkResultStatus;
+          expected_verdict: string;
+          actual_verdict: string | null;
+          expected_risk: string;
+          actual_risk: string | null;
+          reason: string;
+          duration_ms: number;
+        }>(
+          `SELECT job_id, scenario_id, category, route, status,
+                  expected_verdict, actual_verdict, expected_risk, actual_risk,
+                  reason, duration_ms
+           FROM compiler_benchmark_results
+           WHERE job_id = $1
+           ORDER BY scenario_id ASC`,
+          [jobId],
+        );
+
+    return res.rows.map((row) => ({
+      jobId: row.job_id,
+      scenarioId: row.scenario_id,
+      category: row.category,
+      route: row.route,
+      status: row.status,
+      expectedVerdict: row.expected_verdict,
+      actualVerdict: row.actual_verdict,
+      expectedRisk: row.expected_risk,
+      actualRisk: row.actual_risk,
+      reason: row.reason,
+      durationMs: Number(row.duration_ms),
+    }));
+  },
+
+  async deleteBenchmarkJobForOwner(jobId, ownerUserId) {
+    const db = await getCompilerDb();
+    const existing = await db.query<{ id: string; status: BenchmarkJobStatus }>(
+      `SELECT id, status FROM compiler_benchmark_jobs WHERE id = $1 AND owner_user_id = $2 LIMIT 1`,
+      [jobId, ownerUserId],
+    );
+    const row = existing.rows[0];
+    if (!row) {
+      return 'not_found';
+    }
+    if (row.status === 'queued' || row.status === 'running') {
+      return 'active';
+    }
+    await db.query(
+      `DELETE FROM compiler_benchmark_jobs WHERE id = $1 AND owner_user_id = $2`,
+      [jobId, ownerUserId],
+    );
+    return 'deleted';
   },
 };

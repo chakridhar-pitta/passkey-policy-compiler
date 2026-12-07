@@ -91,6 +91,35 @@ const COMPILER_WORKSPACE_DDL = [
     PRIMARY KEY (run_id, stage_name)
   );`,
   `CREATE INDEX IF NOT EXISTS compiler_run_stages_run_idx ON compiler_run_stages(run_id);`,
+  `CREATE TABLE IF NOT EXISTS compiler_benchmark_jobs (
+    id UUID PRIMARY KEY,
+    owner_user_id UUID NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+    total_count INTEGER NOT NULL,
+    completed_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    error_code TEXT,
+    summary_json JSONB
+  );`,
+  `CREATE INDEX IF NOT EXISTS compiler_benchmark_jobs_owner_idx ON compiler_benchmark_jobs(owner_user_id, created_at DESC, id DESC);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS compiler_benchmark_one_active_per_user_idx ON compiler_benchmark_jobs(owner_user_id) WHERE status IN ('queued', 'running');`,
+  `CREATE TABLE IF NOT EXISTS compiler_benchmark_results (
+    job_id UUID NOT NULL REFERENCES compiler_benchmark_jobs(id) ON DELETE CASCADE,
+    scenario_id TEXT NOT NULL,
+    category TEXT NOT NULL,
+    route TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('passed', 'failed', 'skipped', 'error')),
+    expected_verdict TEXT NOT NULL,
+    actual_verdict TEXT,
+    expected_risk TEXT NOT NULL,
+    actual_risk TEXT,
+    reason TEXT NOT NULL,
+    duration_ms DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (job_id, scenario_id)
+  );`,
+  `CREATE INDEX IF NOT EXISTS compiler_benchmark_results_job_status_idx ON compiler_benchmark_results(job_id, status);`,
 ];
 
 const PIPELINE_STAGE_KEYS = [
@@ -246,6 +275,22 @@ export async function migrateLegacyCompilerRuns(executor: SqlExecutor): Promise<
   return migratedCount;
 }
 
+/**
+ * Idempotently marks any stale queued/running benchmark jobs left from an unexpected
+ * process shutdown as failed (`INTERRUPTED`).
+ */
+export async function recoverInterruptedBenchmarkJobs(executor: SqlExecutor): Promise<number> {
+  const res = await executor.query<{ id: string }>(
+    `UPDATE compiler_benchmark_jobs
+        SET status = 'failed',
+            error_code = 'INTERRUPTED',
+            finished_at = COALESCE(finished_at, NOW())
+      WHERE status IN ('queued', 'running')
+      RETURNING id`,
+  );
+  return res.rows.length;
+}
+
 const globalDb = globalThis as unknown as {
   __compilerExecutorPromise?: Promise<SqlExecutor>;
 };
@@ -288,6 +333,7 @@ async function initTestPgliteExecutor(dataDir: string): Promise<SqlExecutor> {
     },
   };
   await migrateLegacyCompilerRuns(executor);
+  await recoverInterruptedBenchmarkJobs(executor);
   return executor;
 }
 
@@ -309,6 +355,7 @@ async function initPostgresExecutor(): Promise<SqlExecutor> {
     },
   };
   await migrateLegacyCompilerRuns(executor);
+  await recoverInterruptedBenchmarkJobs(executor);
   return executor;
 }
 

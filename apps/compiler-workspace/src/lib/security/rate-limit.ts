@@ -45,6 +45,13 @@ export const PASSWORD_EVALUATE_RATE_LIMIT: CompilerRateLimitPolicy = {
   blockSeconds: 60,
 };
 
+export const BENCHMARK_JOB_RATE_LIMIT: CompilerRateLimitPolicy = {
+  action: 'benchmark_start',
+  maxAttempts: 3,
+  windowSeconds: 900,
+  blockSeconds: 900,
+};
+
 export function buildRateLimitHeaders(result: CompilerRateLimitResult): Record<string, string> {
   const headers: Record<string, string> = {
     'X-RateLimit-Limit': String(result.limit),
