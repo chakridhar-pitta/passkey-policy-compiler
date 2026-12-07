@@ -67,7 +67,7 @@ body {
   color: var(--text-strong);
 }
 
-:where(a, button, input, textarea, [tabindex]):focus-visible {
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
@@ -225,13 +225,163 @@ code {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   font: inherit;
   padding: 0.6rem 0.75rem;
   border-radius: 8px;
   border: 1.5px solid var(--border-strong);
   background: var(--bg-canvas);
   color: var(--text-strong);
+}
+
+.inline-field {
+  margin-block-end: 0;
+  min-inline-size: 16rem;
+  flex: 1 1 18rem;
+}
+
+.studio-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.tabs-bar,
+.subtabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 1rem;
+}
+
+.subtabs-bar {
+  margin-block-end: 1rem;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.tab-btn,
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--bg-muted);
+  color: var(--text-strong);
+  border: 1.5px solid var(--border-subtle);
+}
+
+.tab-btn-active,
+.subtab-btn-active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.badge-placeholder {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.kv-grid {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  margin: 0;
+}
+
+.kv-grid dt {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.kv-grid dd {
+  margin: 0.2rem 0 0;
+}
+
+.error-list {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ast-tree,
+.ast-children,
+.ast-leaves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ast-children {
+  margin-block-start: 0.65rem;
+  padding-inline-start: 1.25rem;
+  border-inline-start: 2px solid var(--border-subtle);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.ast-node {
+  background: var(--bg-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+}
+
+.ast-node-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ast-leaves {
+  margin-block-start: 0.4rem;
+  padding-inline-start: 1rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.code-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.code-viewer {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  max-block-size: 28rem;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-muted);
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  line-height: 1.5;
 }
 
 .field textarea {

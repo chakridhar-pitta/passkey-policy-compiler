@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "test": "node --test src/tests/*.test.ts",
     "test:e2e": "playwright test",
+    "test:e2e:fullstack": "playwright test -c playwright.fullstack.config.ts",
     "db:cleanup": "node src/db/cleanup.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
