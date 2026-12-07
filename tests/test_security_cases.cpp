@@ -6,6 +6,9 @@
 #include "leetspeak.h"
 #include "agent_validation.h"
 #include "neurosymbolic.h"
+#include "lexer.h"
+#include "parser.h"
+#include "agent_semantic.h"
 
 int main() {
     std::cout << "======================================================================\n";
@@ -13,7 +16,7 @@ int main() {
     std::cout << "======================================================================\n\n";
 
     int passed = 0;
-    int total = 11;
+    int total = 12;
 
     // Build shared 3,000-entry test filter
     StaticBloomBuilder builder(0.001);
@@ -201,6 +204,38 @@ int main() {
             passed++;
         } else {
             std::cout << "  [FAIL] Expected BLOCKLIST_UNAVAILABLE, got " << (int)emptyRes.status << "\n";
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 12: SemanticAgent surfaces SemanticAnalyzer::errors() as rejections
+    // -------------------------------------------------------------------------
+    {
+        std::cout << "\n[TEST 12] SemanticAgent surfaces invalid-constraint SemanticAnalyzer::errors()...\n";
+        const std::vector<std::string> invalidPolicies = {
+            "minLength 0\nrequire uppercase 1\n",
+            "minLength 12\nmaxLength -5\nrequire uppercase 1\n",
+            "minLength 12\nrequire lowercase 0\n",
+            "minLength 12\nrequire bogus 1\n",
+            "minLength 12\nforbid sequence 1\n",
+            "minLength 12\nforbid bogus\n"
+        };
+        bool allRejected = true;
+        for (size_t idx = 0; idx < invalidPolicies.size(); ++idx) {
+            Lexer lex(invalidPolicies[idx]);
+            std::vector<Token> toks = lex.tokenize();
+            Parser par(toks);
+            PolicyAST ast = par.parse();
+            SemanticAgent sem(ast);
+            bool ok = sem.execute();
+            if (ok || sem.getConflicts().empty() || sem.getConflicts()[0].type != "INVALID_CONSTRAINT") {
+                std::cout << "  [FAIL] Invalid policy #" << idx << " was not rejected with INVALID_CONSTRAINT!\n";
+                allRejected = false;
+            }
+        }
+        if (allRejected) {
+            std::cout << "  [PASS] All 6 invalid-constraint policies rejected at SemanticAgent\n";
+            passed++;
         }
     }
 

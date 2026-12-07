@@ -106,6 +106,26 @@ void SemanticAgent::analyze() {
         }
     }
 
+    // 6. Surface invalid-constraint semantic errors from SemanticAnalyzer::errors()
+    //    (skipping bounds_conflict / capacity_overflow already emitted above)
+    for (const auto& semErr : semAnalyzer.errors()) {
+        if (semErr.message.find("Minimum length exceeds maximum length") == 0 ||
+            semErr.message.find("Unsatisfiable policy: Sum of required character counts") == 0) {
+            continue;
+        }
+        std::string flatMsg = semErr.message;
+        for (size_t i = 0; i < flatMsg.size(); ++i) {
+            if (flatMsg[i] == '\n' || flatMsg[i] == '\r') {
+                flatMsg[i] = ' ';
+            }
+        }
+        SemanticConflict c;
+        c.type = "INVALID_CONSTRAINT";
+        c.description = "Line " + std::to_string(semErr.pos.line) + ": " + flatMsg;
+        c.recommendedCorrection = "Provide a supported constraint keyword and valid positive bound.";
+        conflicts.push_back(c);
+    }
+
     if (!conflicts.empty()) {
         report.success = false;
         report.decision = AgentDecision::BLOCK;
