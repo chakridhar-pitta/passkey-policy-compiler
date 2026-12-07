@@ -1,0 +1,378 @@
+# Real Native Compiler Pipeline API (`/compiler/api/pipeline/*`)
+
+Executes the C++14 8-agent Password Policy Compiler (`policy_compiler --stage <stage> --emit-details`) across all 8 stages sequentially and provides paginated, owner-scoped run and lazy stage retrieval under server-side session, RBAC, CSRF, rate-limit, and concurrency guards.
+
+## Authentication, Persistence & Security Controls
+
+- **Session & RBAC:** Every `/compiler/api/pipeline/*` route requires a valid `__Host-session` `HttpOnly` cookie validated against PostgreSQL `opaque_sessions` + `compiler_user_roles` (`role IN ('user', 'admin')`).
+- **Owner-Only Isolation:** All run reads, stage reads, and deletes filter by `owner_user_id = auth.userId`. Missing runs or runs owned by another user return `404 RUN_NOT_FOUND` (no existence leak).
+- **CSRF & Origin:** All routes enforce exact `AUTH_ORIGIN` / `AUTH_ALLOWED_ORIGINS` match. Mutating routes (`POST`, `DELETE`) additionally enforce `Sec-Fetch-Site` (`same-origin`) and `POST` requires `Content-Type: application/json`.
+- **Rate & Concurrency Limits (`POST /compile`):** `20` compiles per `900s` per `userId`, max `2` concurrent compiles per `userId` (`429 RATE_LIMITED` / `429 CONCURRENCY_LIMIT_EXCEEDED`).
+- **Subprocess Isolation:** Invokes `COMPILER_BIN_PATH` via `execFile(..., { shell: false, timeout: 10_000 })` in a fresh `os.tmpdir()/compiler-stage-*` directory cleaned in `finally`, passing only `COMPILER_DATA_DIR` (and `PATH` on Windows).
+- **Private Artifact & Step-Up Download:** On `codegen` success, `validator.cpp` is written outside `public/` (`COMPILER_STORAGE_DIR`), persisted in `compiler_policies` + `compiler_artifacts`, and downloadable only via `POST /compiler/api/artifacts/:id/export-link` -> `GET /compiler/api/artifacts/:id/download` (requires passkey `authTime <= RECENT_PASSKEY_MAX_AGE_SECONDS`).
+- **Split Persistence (`compiler_runs` + `compiler_run_stages`):**
+  - `compiler_runs` stores lightweight run metadata and summaries (`id`, `owner_user_id`, `policy_id`, `artifact_id`, `policy_name`, `policy_sha256`, `dsl_source`, `ok`, `blocked_at`, `metrics_json`, `durations_json`, `created_at`, `completed_at`).
+  - `compiler_run_stages` stores large per-stage JSON payloads (`run_id` FK -> `compiler_runs(id)` ON DELETE CASCADE, `stage_name`, `payload` JSONB, `size_bytes`, `created_at`, `PRIMARY KEY (run_id, stage_name)`).
+  - Idempotent startup migration `migrateLegacyCompilerRuns()` moves legacy inline `stages_json` / `telemetry_json` rows into `compiler_run_stages` (extracting full `automata` into `'automata'` while keeping the reference object on `'ir'`) and backfills `metrics_json` / `dsl_source` without data loss.
+
+---
+
+## 1. Compile Pipeline: `POST /compiler/api/pipeline/compile`
+
+### Request
+
+```json
+{
+  "name": "Enterprise DSL 2.0",
+  "dslSource": "minLength 12\nmaxLength 32\nrequire uppercase 1\nrequire lowercase 1\nrequire digit 2\nrequire special 1\nforbid spaces\nforbid sequence 3\nforbid repeated 3\nblacklist \"password\"\nstrength minimum strong",
+  "approvedRepair": "A"
+}
+```
+
+- `name`: `1..64` chars, `^[A-Za-z0-9 _.-]+$`.
+- `dslSource`: `1..32,768` bytes, printable ASCII + standard whitespace (`\t`, `\r`, `\n`) only (C++ DSL 2.0 dialect).
+- `approvedRepair`: optional `"A"` or `"B"` to resolve an ambiguous `require <class>` rule without halting.
+
+### Response (`200 OK`)
+
+`stages.ir.automata` is returned as a compact reference + metrics summary rather than the multi-hundred-KB NFA/DFA graph; fetch the full graph lazily via `GET /compiler/api/pipeline/runs/:runId/stages/automata`.
+
+```json
+{
+  "runId": "uuid",
+  "ok": true,
+  "hitlRequired": false,
+  "policyId": "uuid",
+  "artifact": {
+    "id": "uuid",
+    "cppSizeBytes": 326676,
+    "sha256Hex": "sha256..."
+  },
+  "stages": {
+    "guard": { "isAttack": false, "categoryName": "BENIGN_SAFE", "riskLevel": "SAFE", "ok": true, "decision": "PASS" },
+    "tokens": { "count": 32, "items": [{ "type": "Identifier", "lexeme": "minLength", "line": 1, "col": 1 }], "ok": true, "decision": "PROCEED" },
+    "ast": { "nodeCount": 11, "nodes": [{ "line": 1, "col": 1, "repr": "...", "nodeType": "LengthConstraint" }], "ok": true, "decision": "PROCEED", "hitlRequired": false },
+    "constraints": { "minLength": 12, "maxLength": 32, "minUpper": 1, "minLower": 1, "minDigit": 2, "minSpecial": 1, "noSpaces": 1, "maxSequence": 3, "maxRepeated": 3, "minStrength": "strong", "blacklist": ["password"], "ok": true, "decision": "APPROVE" },
+    "ir": {
+      "originalNodeCount": 11,
+      "optimizedNodeCount": 11,
+      "semanticEquivalence": true,
+      "length": { "minLength": 12, "maxLength": 32 },
+      "charClass": { "minUpper": 1, "minLower": 1, "minDigit": 2, "minSpecial": 1 },
+      "pattern": { "forbidSpaces": true, "sequenceLimit": 3, "repetitionLimit": 3 },
+      "security": { "strengthRequirement": "strong", "blacklist": ["password"] },
+      "automata": {
+        "available": true,
+        "sizeBytes": 248192,
+        "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/automata",
+        "metrics": { "nfaStateCount": 578, "rawDfaStateCount": 389, "minDfaStateCount": 388, "compressionRatio": 0.257 }
+      },
+      "ok": true,
+      "decision": "PROCEED"
+    },
+    "validator": { "artifactId": "uuid", "cppSizeBytes": 326676, "sha256Hex": "...", "bloomManifest": { "...": "..." }, "ok": true, "decision": "PROCEED" },
+    "audit": { "gate2_passed": true, "decision": "APPROVE", "checklist": [...], "ok": true },
+    "test": { "conformance_rate": 100, "tests_total": 14, "tests_passed": 14, "all_passed": true, "test_cases": [...], "ok": true, "decision": "PASS" }
+  },
+  "telemetry": [{ "agentId": "AGENT-00-INPUT-GUARD", "stage": "OBSERVE", "decision": "...", "confidence": 0.99, "resultStatus": "CLEAN_POLICY" }],
+  "durationsMs": { "guard": 12, "lex": 11, "parse": 12, "semantic": 12, "ir": 45, "codegen": 140, "audit": 135, "test": 145, "total": 512 }
+}
+```
+
+### Blocked / HITL Outcomes (`200 OK`, `ok: false`)
+
+- **Blocked by Agent 0 (`guard`):** `ok: false, blockedAt: "guard", hitlRequired: false`, `stages.guard.isAttack === true`, downstream stages `null`.
+- **Blocked at Gate #1 (`semantic`):** `ok: false, blockedAt: "semantic"`, `stages.constraints.decision === "REJECT"`, downstream stages `null`.
+- **Human-in-the-Loop Needed (`parse`, C++ exit `20`):** `ok: false, blockedAt: "parse", hitlRequired: true`, `stages.ast.candidates` lists `A`/`B` repair options. Re-submit with `"approvedRepair": "A"` or `"B"` to proceed.
+
+---
+
+## 2. List Runs: `GET /compiler/api/pipeline/runs?limit=20&cursor=<opaque>`
+
+Returns keyset-paginated run summaries owned by the authenticated user, ordered newest first (`created_at DESC, id DESC`).
+
+### Query Parameters
+
+- `limit` (optional): integer `1..50` (default `20`). Invalid values return `400 VALIDATION_ERROR`.
+- `cursor` (optional): opaque `base64url` cursor returned as `nextCursor` by the previous page. Invalid values return `400 VALIDATION_ERROR`.
+
+### Response (`200 OK`)
+
+```json
+{
+  "runs": [
+    {
+      "runId": "uuid",
+      "policyId": "uuid",
+      "artifactId": "uuid",
+      "policyName": "Enterprise DSL 2.0",
+      "policySha256": "sha256...",
+      "ok": true,
+      "blockedAt": null,
+      "hitlRequired": false,
+      "metrics": {
+        "tokenCount": 32,
+        "astNodeCount": 11,
+        "hitlRequired": false,
+        "automataMetrics": { "nfaStateCount": 578, "rawDfaStateCount": 389, "minDfaStateCount": 388, "compressionRatio": 0.257 },
+        "cppSizeBytes": 326676,
+        "gate2Passed": true,
+        "testsTotal": 14,
+        "testsPassed": 14,
+        "conformanceRate": 100,
+        "telemetryCount": 8
+      },
+      "durationsMs": { "guard": 12, "lex": 11, "parse": 12, "semantic": 12, "ir": 45, "codegen": 140, "audit": 135, "test": 145, "total": 512 },
+      "createdAt": "2026-12-07T12:00:00.000Z",
+      "completedAt": "2026-12-07T12:00:00.512Z"
+    }
+  ],
+  "nextCursor": "MjAyNi0xMi0wN1QxMjowMDowMC4wMDBafHV1aWQ"
+}
+```
+
+---
+
+## 3. Get Run Detail: `GET /compiler/api/pipeline/runs/:runId`
+
+Returns the lightweight run summary, stored `dslSource`, and the index of persisted stage payloads (names, sizes, timestamps, fetch URLs) without transferring large stage payloads. Returns `404 RUN_NOT_FOUND` if `runId` does not exist or belongs to another user.
+
+### Response (`200 OK`)
+
+```json
+{
+  "run": {
+    "runId": "uuid",
+    "policyId": "uuid",
+    "artifactId": "uuid",
+    "policyName": "Enterprise DSL 2.0",
+    "policySha256": "sha256...",
+    "dslSource": "minLength 12\n...",
+    "ok": true,
+    "blockedAt": null,
+    "hitlRequired": false,
+    "metrics": { "...": "..." },
+    "durationsMs": { "...": "..." },
+    "createdAt": "2026-12-07T12:00:00.000Z",
+    "completedAt": "2026-12-07T12:00:00.512Z"
+  },
+  "stages": [
+    {
+      "stageName": "guard",
+      "sizeBytes": 420,
+      "createdAt": "2026-12-07T12:00:00.512Z",
+      "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/guard"
+    },
+    {
+      "stageName": "automata",
+      "sizeBytes": 248192,
+      "createdAt": "2026-12-07T12:00:00.512Z",
+      "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/automata"
+    }
+  ]
+}
+```
+
+---
+
+## 4. Fetch Stage Payload: `GET /compiler/api/pipeline/runs/:runId/stages/:stage`
+
+Returns the stored JSON payload for a single whitelisted stage. Sets header `Cache-Control: private, no-store`.
+
+- **Whitelisted `:stage` values:** `guard`, `tokens`, `ast`, `constraints`, `ir`, `automata`, `validator`, `audit`, `test`, `telemetry`, `attacks`, `test_suite`.
+- Any other `:stage` returns `400 INVALID_STAGE`.
+- Missing or cross-user `:runId` returns `404 RUN_NOT_FOUND`; valid run without that stage (e.g. downstream of a blocked stage) returns `404 STAGE_NOT_FOUND`.
+
+### Response (`200 OK`)
+
+```json
+{
+  "runId": "uuid",
+  "stageName": "automata",
+  "sizeBytes": 248192,
+  "createdAt": "2026-12-07T12:00:00.512Z",
+  "payload": {
+    "metrics": { "nfaStateCount": 578, "rawDfaStateCount": 389, "minDfaStateCount": 388, "compressionRatio": 0.257 },
+    "optimizations": [...],
+    "dfa": { "startState": 0, "stateCount": 388, "acceptingStates": [...], "rejectStates": [...], "states": [...] }
+  }
+}
+```
+
+---
+
+## 5. Delete Run: `DELETE /compiler/api/pipeline/runs/:runId`
+
+CSRF-protected (`Sec-Fetch-Site: same-origin` + `Origin`). Deletes the run from `compiler_runs`, cascades to `compiler_run_stages`, deletes unreferenced `compiler_policies` / `compiler_artifacts` rows and the physical `.cpp` file on disk, and writes a `PIPELINE_RUN_DELETED` audit event. Returns `404 RUN_NOT_FOUND` for missing or non-owned runs.
+
+### Response (`200 OK`)
+
+```json
+{
+  "ok": true,
+  "deletedRunId": "uuid",
+  "deletedArtifactId": "uuid",
+  "deletedPolicyId": "uuid"
+}
+```
+
+---
+
+## 6. Evaluate Password: `POST /compiler/api/pipeline/evaluate`
+
+Evaluates a candidate password against an owned, compiled run's stored DSL source via the C++ engine (`--stage evaluate --password-stdin`).
+
+### Security & Validation Controls
+
+- **Zero Secret Retention:** The candidate password is piped over stdin to a single non-shell `execFile` subprocess (`10s` timeout), validated against a `1..128` printable ASCII limit, and **never** written to disk, logged, persisted in PostgreSQL (`compiler_runs` / `compiler_audit_events`), returned in responses, or echoed from stderr.
+- **Rate & Concurrency Limits:** `30` evaluations per `60s` per `userId` (`429 RATE_LIMITED`), max `2` concurrent native operations per `userId` (`429 CONCURRENCY_LIMIT_EXCEEDED`).
+- **Owner-Only Isolation:** Missing or cross-user `runId` returns `404 RUN_NOT_FOUND`. Uncompilable/blocked runs return `400 POLICY_NOT_COMPILABLE`.
+
+### Request
+
+```json
+{
+  "runId": "uuid",
+  "password": "<1..128 printable ASCII chars>"
+}
+```
+
+### Response (`200 OK`, `Cache-Control: private, no-store`)
+
+Covers every field rendered by the Password Test, Security Analysis, and Blocklist & Bloom Filter tabs without echoing the candidate password:
+
+```json
+{
+  "runId": "uuid",
+  "policyName": "Enterprise DSL 2.0",
+  "verdict": "ACCEPT",
+  "accepted": true,
+  "policyCompliant": true,
+  "securityApproved": true,
+  "recommendedAction": "Accept password - Satisfies all policy rules and cryptographic resilience benchmarks.",
+  "score": 10,
+  "maxScore": 10,
+  "tier": "Very Strong",
+  "evaluationDurationMs": 28.4,
+  "rules": {
+    "length": { "passed": true, "actual": 16, "minLength": 12, "maxLength": 32 },
+    "uppercase": { "passed": true, "actual": 2, "required": 1 },
+    "lowercase": { "passed": true, "actual": 7, "required": 1 },
+    "digits": { "passed": true, "actual": 2, "required": 2 },
+    "special": { "passed": true, "actual": 3, "required": 1 },
+    "patterns": { "passed": true, "spacesFound": 0, "noSpacesRequired": true, "sequentialViolation": false, "repeatedViolation": false, "dslBlacklistViolation": false },
+    "blocklist": { "passed": true, "status": "ACTIVE", "isCompromised": false, "isLeetspeakVariant": false, "matchedWord": null }
+  },
+  "ruleViolations": [],
+  "criticalFindings": [],
+  "advisoryNotes": [],
+  "composition": { "length": 16, "uniqueChars": 15, "uppercase": 2, "lowercase": 7, "digits": 2, "special": 3, "spaces": 0 },
+  "patterns": { "hasViolations": false, "repeatedChars": [], "repeatedSubstrings": [], "sequentialChars": [], "simpleSequences": [], "keyboardPatterns": [] },
+  "entropy": { "entropyBits": 105.1177, "poolSize": 95, "strengthRating": "Very Strong (>= 80 bits)", "advisory": "..." },
+  "dictionary": {
+    "blocklistStatus": "ACTIVE",
+    "isCompromised": false,
+    "isLeetspeakVariant": false,
+    "matchedWord": null,
+    "normalizedForm": null,
+    "matchCategory": "Clean (No whole-password or leetspeak match)",
+    "totalDictionaryTerms": 3340,
+    "dslBlacklistViolated": false,
+    "dslMatchedToken": null,
+    "leetspeak": { "detectionLevel": 0, "detectionMethod": "Clean", "matchedCategory": "None", "hasSubstitutions": false, "substitutionCount": 0 }
+  },
+  "bloomCheck": {
+    "bloomAvailable": true,
+    "status": "DEFINITELY_NOT_PRESENT",
+    "inBloomFilter": false,
+    "inExactTable": false,
+    "falsePositiveResolved": false,
+    "matchedCanonicalKey": null,
+    "diagnosticDetail": "...",
+    "totalEntries": 3340,
+    "mBits": 48021,
+    "mBytes": 6003,
+    "k": 10,
+    "targetFpr": 0.001,
+    "theoreticalExpectedFpr": 0.000999,
+    "h1Hex": "0x...",
+    "h2Hex": "0x...",
+    "setBitsCount": 5,
+    "probeCount": 10,
+    "probeIndices": [123, 456]
+  },
+  "telemetry": [...],
+  "durationsMs": { "evaluate": 42, "engineInternalMs": 28.4 }
+}
+```
+
+---
+
+## 7. Simulate Attacks: `POST /compiler/api/pipeline/simulate-attacks`
+
+Runs the native `--simulate-attacks` PBL suite (28 cases across all threat vectors + target policy Agent 0 assessment) against an owned `runId`, persists the result in `compiler_run_stages` under stage `attacks`, and records an `ATTACK_SIMULATION_EXECUTED` audit event. Protected by session, RBAC, CSRF, `COMPILE_RATE_LIMIT` (`20/900s`), and concurrency cap (`2`).
+
+### Request
+
+```json
+{ "runId": "uuid" }
+```
+
+### Response (`200 OK`)
+
+```json
+{
+  "runId": "uuid",
+  "stageName": "attacks",
+  "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/attacks",
+  "summary": { "totalTests": 28, "truePositives": 18, "trueNegatives": 10, "falsePositives": 0, "falseNegatives": 0, "precision": 100, "recall": 100, "f1Score": 100, "falsePositiveRate": 0, "attackBlockRate": 100, "averageLatencyMs": 0.036 },
+  "targetPolicyAssessment": { "isAttack": false, "category": "BENIGN_SAFE", "riskLevel": "SAFE", "riskScore": 0 },
+  "categories": [{ "category": "POLICY_INJECTION_POLICY_BYPASS", "label": "Prompt Injection / Policy Bypass", "totalCases": 5, "detectedCount": 5, "blockedCount": 5, "passRatePct": 100 }],
+  "cases": [{ "id": "ATTACK-01", "name": "...", "expectedCategory": "POLICY_INJECTION_POLICY_BYPASS", "detectedAsAttack": true, "blocked": true, "passed": true }],
+  "telemetry": [...],
+  "durationMs": 58
+}
+```
+
+---
+
+## 8. Run 100-Case Batch Test Suite: `POST /compiler/api/pipeline/test-suite`
+
+Executes the 100 cases from `test_cases_100.json` against the owned run's compiled DSL policy in a **single** C++ process (`--stage test-suite --batch-file`), compares expected outcomes (`ACCEPT`/`REJECT`/`WARN`) against real engine verdicts, persists the full result in `compiler_run_stages` under stage `test_suite`, and records a `TEST_SUITE_EXECUTED` audit event. Protected by session, RBAC, CSRF, `COMPILE_RATE_LIMIT`, and concurrency cap (`2`).
+
+### Request
+
+```json
+{ "runId": "uuid" }
+```
+
+### Response (`200 OK`)
+
+```json
+{
+  "runId": "uuid",
+  "stageName": "test_suite",
+  "fetchUrl": "/compiler/api/pipeline/runs/<runId>/stages/test_suite",
+  "totalCases": 100,
+  "matchedCount": 82,
+  "mismatchCount": 18,
+  "passRate": 82,
+  "acceptedCount": 24,
+  "rejectedCount": 76,
+  "durationMs": 64,
+  "mismatches": [{ "id": "TC-PWD-033", "category": "Boundary", "expectedOutcome": "WARN", "actualVerdict": "REJECT", "matched": false, "reasons": ["..."] }],
+  "cases": [{ "id": "TC-PWD-001", "category": "Complexity", "expectedOutcome": "ACCEPT", "actualVerdict": "ACCEPT", "matched": true, "durationMs": 0.04 }],
+  "telemetry": [...]
+}
+```
+
+---
+
+## Error Responses
+
+- `400 VALIDATION_ERROR | INVALID_STAGE | INVALID_CONTENT_TYPE | MALFORMED_JSON | POLICY_NOT_COMPILABLE | DSL_SOURCE_UNAVAILABLE`
+- `401 UNAUTHENTICATED | SESSION_EXPIRED | SESSION_REVOKED | UNKNOWN_ROLE_DENIED`
+- `403 ORIGIN_FORBIDDEN | CORS_ORIGIN_REJECTED | FORBIDDEN`
+- `404 RUN_NOT_FOUND | STAGE_NOT_FOUND`
+- `429 RATE_LIMITED | CONCURRENCY_LIMIT_EXCEEDED`
+- `503 SERVICE_UNAVAILABLE | COMPILER_BINARY_UNAVAILABLE`

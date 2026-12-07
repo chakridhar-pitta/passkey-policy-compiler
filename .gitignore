@@ -1,0 +1,140 @@
+# ==============================================================================
+# Secrets & Environment Files (Never commit credentials or local .env files)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keys/
+**/keys/
+
+# ==============================================================================
+# C / C++ Build Output, Binaries & Compilation Databases
+# ==============================================================================
+*.exe
+*.out
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.pdb
+*.ilk
+build/
+**/build/
+bin/
+**/bin/
+obj/
+**/obj/
+cmake-build-*/
+compile_commands.json
+.cache/
+
+# Compiler-generated policy validators, artifacts, and temp output dirs
+generated_validator.cpp
+**/generated_validator.cpp
+generated_bloom_manifest.json
+**/generated_bloom_manifest.json
+compiler-artifacts/
+**/compiler-artifacts/
+artifacts/
+.compiler-tmp/
+
+# ==============================================================================
+# Python Caches, Virtual Environments & Tooling
+# ==============================================================================
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ==============================================================================
+# Node.js & Frontend Build Artifacts
+# ==============================================================================
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+dist/
+**/dist/
+.next/
+.nuxt/
+.turbo/
+.vite/
+*.tsbuildinfo
+
+# ==============================================================================
+# Databases & SQLite WAL Files
+# ==============================================================================
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# ==============================================================================
+# Local Uploads & Runtime Pipeline Workspaces
+# ==============================================================================
+uploads/
+**/uploads/
+release/
+**/release/
+resilient_workspace/
+demo_workspace/
+tmp/
+temp/
+
+# ==============================================================================
+# Coverage & Test Reports
+# ==============================================================================
+coverage/
+**/coverage/
+.coverage
+.coverage.*
+htmlcov/
+*.lcov
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+junit*.xml
+*.junit.xml
+
+# Archives & logs
+*.zip
+*.log
+
+# Local Docker volume/data dirs
+postgres-data/
+pgdata/
+caddy-data/
+caddy_data/
+caddy_config/
+
+# ==============================================================================
+# Editor & OS Metadata
+# ==============================================================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*.patch
+*.bak
+.DS_Store
+Thumbs.db

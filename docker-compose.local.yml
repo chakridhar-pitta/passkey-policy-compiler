@@ -1,0 +1,168 @@
+# Local Persistent Production-Like Docker Compose Stack
+# Uses prebuilt images (`passkey-auth:latest`, `passkey-compiler-workspace:latest`) without rebuilding.
+# Load secrets from gitignored `.env.local`:
+#   docker compose -f docker-compose.local.yml --env-file .env.local up -d
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    pull_policy: if_not_present
+    container_name: ppc-local-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env.local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.local}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set in .env.local}
+    volumes:
+      - local_postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U "${POSTGRES_USER}" -d "${POSTGRES_DB}"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  passkey-auth:
+    image: passkey-auth:latest
+    pull_policy: never
+    container_name: ppc-local-passkey-auth
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?AUTH_ORIGIN must be set in .env.local}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:?AUTH_ALLOWED_ORIGINS must be set in .env.local}
+      AUTH_RP_ID: ${AUTH_RP_ID:?AUTH_RP_ID must be set in .env.local}
+      AUTH_RP_NAME: ${AUTH_RP_NAME:-Keyguard Passkey}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env.local}
+      RECOVERY_PEPPER: ${RECOVERY_PEPPER:?RECOVERY_PEPPER must be set in .env.local}
+      AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:?AUDIT_HASH_KEY must be set in .env.local}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      SESSION_IDLE_TTL_SECONDS: ${SESSION_IDLE_TTL_SECONDS:-900}
+      SESSION_ABSOLUTE_TTL_SECONDS: ${SESSION_ABSOLUTE_TTL_SECONDS:-28800}
+      RUN_MIGRATIONS: 'true'
+    expose:
+      - '3000'
+    networks:
+      - internal
+      - proxy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  compiler-workspace:
+    image: passkey-compiler-workspace:latest
+    pull_policy: never
+    container_name: ppc-local-compiler-workspace
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      passkey-auth:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?AUTH_ORIGIN must be set in .env.local}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:?AUTH_ALLOWED_ORIGINS must be set in .env.local}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env.local}
+      ARTIFACT_SIGNING_SECRET: ${ARTIFACT_SIGNING_SECRET:?ARTIFACT_SIGNING_SECRET must be set in .env.local}
+      AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:?AUDIT_HASH_KEY must be set in .env.local}
+      COMPILER_STORAGE_DIR: /var/lib/compiler-artifacts
+      SESSION_IDLE_TTL_SECONDS: ${SESSION_IDLE_TTL_SECONDS:-900}
+      SESSION_ABSOLUTE_TTL_SECONDS: ${SESSION_ABSOLUTE_TTL_SECONDS:-28800}
+      RECENT_PASSKEY_MAX_AGE_SECONDS: ${RECENT_PASSKEY_MAX_AGE_SECONDS:-300}
+    volumes:
+      - local_compiler_artifacts:/var/lib/compiler-artifacts
+    expose:
+      - '3001'
+    networks:
+      - internal
+      - proxy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/compiler/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  caddy:
+    image: caddy:2.9-alpine
+    pull_policy: if_not_present
+    container_name: ppc-local-caddy
+    restart: unless-stopped
+    depends_on:
+      passkey-auth:
+        condition: service_healthy
+      compiler-workspace:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./docker/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - local_caddy_data:/data
+      - local_caddy_config:/config
+    networks:
+      - proxy
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:2019/config/ || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+networks:
+  internal:
+    internal: true
+  proxy:
+
+volumes:
+  local_postgres_data:
+  local_compiler_artifacts:
+  local_caddy_data:
+  local_caddy_config:

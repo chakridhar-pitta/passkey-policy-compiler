@@ -1,0 +1,18 @@
+# ==============================================================================
+# Caddy TLS Reverse Proxy Example — Single HTTPS Domain Deployment
+# Replace `{$AUTH_DOMAIN}` (passed from env, e.g. auth.example.com).
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+# ==============================================================================
+{$AUTH_DOMAIN} {
+	encode zstd gzip
+
+	# Forward client connection metadata so TRUSTED_PROXY_COUNT=1 evaluates X-Forwarded-For accurately.
+	reverse_proxy passkey-auth:3000 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		-Server
+	}
+}

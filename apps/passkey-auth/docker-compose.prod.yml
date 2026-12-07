@@ -1,0 +1,104 @@
+# Production Docker Compose Example — Single HTTPS Domain
+# Inject all secrets from a production secret manager / CI runtime environment.
+# Never store production passwords or peppers inside committed files.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set by deployment environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must come from secret manager}
+      POSTGRES_DB: ${POSTGRES_DB:-passkey_auth}
+    volumes:
+      - passkey_auth_prod_pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "${POSTGRES_USER}" -d "${POSTGRES_DB:-passkey_auth}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  passkey-auth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?AUTH_ORIGIN must be an https:// origin}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
+      AUTH_RP_ID: ${AUTH_RP_ID:?AUTH_RP_ID must be the valid domain scope}
+      AUTH_RP_NAME: ${AUTH_RP_NAME:-Keyguard Passkey}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be injected from secret manager}
+      RECOVERY_PEPPER: ${RECOVERY_PEPPER:?RECOVERY_PEPPER must be injected from secret manager}
+      AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:?AUDIT_HASH_KEY must be injected from secret manager}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      SESSION_IDLE_TTL_SECONDS: ${SESSION_IDLE_TTL_SECONDS:-900}
+      SESSION_ABSOLUTE_TTL_SECONDS: ${SESSION_ABSOLUTE_TTL_SECONDS:-28800}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+    expose:
+      - '3000'
+    networks:
+      - internal
+      - proxy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    depends_on:
+      passkey-auth:
+        condition: service_healthy
+    environment:
+      AUTH_DOMAIN: ${AUTH_DOMAIN:?AUTH_DOMAIN must match the public HTTPS hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./docker/Caddyfile.example:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - proxy
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  internal:
+    internal: true
+  proxy:
+
+volumes:
+  passkey_auth_prod_pgdata:
+  caddy_data:
+  caddy_config:

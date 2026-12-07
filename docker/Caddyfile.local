@@ -1,0 +1,63 @@
+app.localtest.me {
+	tls internal
+	encode zstd gzip
+
+	# Route compiler-workspace Next.js static chunks when loaded from /compiler*
+	@compiler_assets {
+		path /_next/*
+		header Referer *app.localtest.me/compiler*
+	}
+	handle @compiler_assets {
+		reverse_proxy compiler-workspace:3001 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Protect /compiler and /compiler/* routes via compiler-workspace
+	handle /compiler* {
+		reverse_proxy compiler-workspace:3001 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Map /auth/sign-in -> /signin (preserves ?returnTo=... query string)
+	handle /auth/sign-in {
+		rewrite * /signin
+		reverse_proxy passkey-auth:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Map /auth/account -> /account
+	handle /auth/account {
+		rewrite * /account
+		reverse_proxy passkey-auth:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Strip /auth prefix for any additional /auth/* links
+	handle /auth/* {
+		uri strip_prefix /auth
+		reverse_proxy passkey-auth:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Root passkey-auth UI and /api/* endpoints
+	handle {
+		reverse_proxy passkey-auth:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	header {
+		-Server
+	}
+}

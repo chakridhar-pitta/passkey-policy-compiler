@@ -1,0 +1,44 @@
+{
+  "name": "@passkey-auth/compiler-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-protected Password Policy Compiler workspace integrated via @passkey-auth/auth-session",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port 3001",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --test src/tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "db:cleanup": "node src/db/cleanup.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@passkey-auth/auth-session": "file:../../packages/auth-session",
+    "next": "16.5.0",
+    "pg": "^8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.1.0",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3"
+  }
+}

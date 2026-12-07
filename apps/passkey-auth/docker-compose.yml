@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: passkey-auth-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-passkey_auth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-passkey_auth_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-passkey_auth}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - passkey_auth_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-passkey_auth} -d ${POSTGRES_DB:-passkey_auth}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  passkey_auth_pgdata:

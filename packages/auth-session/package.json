@@ -1,0 +1,22 @@
+{
+  "name": "@passkey-auth/auth-session",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only opaque session, role, step-up freshness, CSRF, and redirect boundary utilities",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node ../../apps/passkey-auth/node_modules/typescript/bin/tsc -p tsconfig.build.json",
+    "typecheck": "node ../../apps/passkey-auth/node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "lint": "node ../../apps/passkey-auth/node_modules/eslint/bin/eslint.js .",
+    "test": "node --test src/tests/*.test.ts"
+  }
+}
