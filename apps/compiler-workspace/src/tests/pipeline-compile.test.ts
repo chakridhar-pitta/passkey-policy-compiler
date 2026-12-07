@@ -281,6 +281,36 @@ describe('Real C++ Native Pipeline Compile Integration Suite', () => {
     assert.equal(contraRes.stages.ir, null);
     assert.equal(contraRes.stages.validator, null);
 
+    // 1b. Invalid-constraint semantic errors from SemanticAnalyzer::errors() block at Gate #1 (semantic)
+    const invalidSemanticCases = [
+      'minLength 12\nmaxLength -5\nrequire uppercase 1\n',
+      'minLength 12\nrequire lowercase 0\n',
+      'minLength 12\nrequire bogus 1\n',
+      'minLength 12\nforbid sequence 1\n',
+      'minLength 12\nforbid bogus\n',
+    ];
+    for (const [idx, dsl] of invalidSemanticCases.entries()) {
+      const invalidRes = await compilePipelineAndSaveUserPolicy(
+        PIPELINE_DEPS,
+        auth,
+        { name: `Invalid Semantic ${idx + 1}`, dslSource: dsl },
+        crypto.randomUUID(),
+      );
+      assert.equal(invalidRes.ok, false, `Expected rejection for case ${idx + 1}`);
+      assert.equal(invalidRes.blockedAt, 'semantic');
+      assert.equal(invalidRes.hitlRequired, false);
+      assert.equal((invalidRes.stages.constraints as { decision?: string }).decision, 'REJECT');
+      assert.equal(invalidRes.stages.ir, null);
+    }
+    const minZeroSemantic = await runNativeStage({
+      binaryPath: nativeBinPath,
+      stage: 'semantic',
+      validatedDsl: 'minLength 0\nrequire uppercase 1\n',
+      dataDir: nativeDataDir,
+    });
+    assert.equal(minZeroSemantic.ok, false);
+    assert.equal(minZeroSemantic.stageResult?.decision, 'REJECT');
+
     // 2. Agent 0 Attack Shield block
     const attackRes = await compilePipelineAndSaveUserPolicy(
       PIPELINE_DEPS,
@@ -806,14 +836,16 @@ describe('Real C++ Native Pipeline Compile Integration Suite', () => {
       (err: unknown) => err instanceof CompilerServiceError && err.status === 404,
     );
 
-    // 2. 100-case batch test suite in ONE C++ process
-    const suite = (await runTestSuiteForUserRun(
+    // 2. Curated batch test suite (default suite: 'curated', 72 cases aligned to policy_dsl2.txt)
+    const curatedSuite = (await runTestSuiteForUserRun(
       PIPELINE_DEPS,
       owner.auth,
       { runId: compiled.runId },
       crypto.randomUUID(),
     )) as {
       stageName: string;
+      suite: string;
+      suiteLabel: string;
       totalCases: number;
       matchedCount: number;
       mismatchCount: number;
@@ -822,12 +854,15 @@ describe('Real C++ Native Pipeline Compile Integration Suite', () => {
       mismatches: Array<{ id: string; matched: boolean }>;
       cases: Array<{ id: string; expectedOutcome: string; actualVerdict: string }>;
     };
-    assert.equal(suite.stageName, 'test_suite');
-    assert.equal(suite.totalCases, 100);
-    assert.equal(suite.cases.length, 100);
-    assert.equal(suite.matchedCount + suite.mismatchCount, 100);
-    assert.ok(suite.passRate > 0 && suite.passRate <= 100);
-    assert.ok(suite.durationMs < 5000);
+    assert.equal(curatedSuite.stageName, 'test_suite');
+    assert.equal(curatedSuite.suite, 'curated');
+    assert.equal(curatedSuite.suiteLabel, 'curated');
+    assert.equal(curatedSuite.totalCases, 72);
+    assert.equal(curatedSuite.cases.length, 72);
+    assert.equal(curatedSuite.matchedCount, 72);
+    assert.equal(curatedSuite.mismatchCount, 0);
+    assert.equal(curatedSuite.passRate, 100);
+    assert.ok(curatedSuite.durationMs < 5000);
 
     const savedSuite = await getUserPipelineRunStage(
       PIPELINE_DEPS,
@@ -835,7 +870,44 @@ describe('Real C++ Native Pipeline Compile Integration Suite', () => {
       compiled.runId,
       'test_suite',
     );
-    assert.equal((savedSuite.payload as { totalCases?: number }).totalCases, 100);
+    assert.equal((savedSuite.payload as { totalCases?: number }).totalCases, 72);
+    assert.equal((savedSuite.payload as { suite?: string }).suite, 'curated');
+
+    // 3. Legacy stress / known gaps suite (100 cases -> 71/100 matched against policy_dsl2.txt)
+    const stressSuite = (await runTestSuiteForUserRun(
+      PIPELINE_DEPS,
+      owner.auth,
+      { runId: compiled.runId, suite: 'stress' },
+      crypto.randomUUID(),
+    )) as {
+      stageName: string;
+      suite: string;
+      suiteLabel: string;
+      totalCases: number;
+      matchedCount: number;
+      mismatchCount: number;
+      passRate: number;
+      durationMs: number;
+    };
+    assert.equal(stressSuite.stageName, 'test_suite');
+    assert.equal(stressSuite.suite, 'stress');
+    assert.equal(stressSuite.suiteLabel, 'stress / known gaps');
+    assert.equal(stressSuite.totalCases, 100);
+    assert.equal(stressSuite.matchedCount, 71);
+    assert.equal(stressSuite.mismatchCount, 29);
+    assert.equal(stressSuite.passRate, 71);
+    assert.ok(stressSuite.durationMs < 5000);
+
+    await assert.rejects(
+      () =>
+        runTestSuiteForUserRun(
+          PIPELINE_DEPS,
+          owner.auth,
+          { runId: compiled.runId, suite: 'bogus' },
+          crypto.randomUUID(),
+        ),
+      (err: unknown) => err instanceof CompilerServiceError && err.status === 400,
+    );
 
     await assert.rejects(
       () =>

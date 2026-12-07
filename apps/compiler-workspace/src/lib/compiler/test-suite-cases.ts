@@ -1,4 +1,7 @@
-import testCasesRaw from '../../data/test_cases_100.json' with { type: 'json' };
+import fs from 'node:fs';
+import path from 'node:path';
+
+export type TestSuiteKind = 'curated' | 'stress';
 
 export interface RawTestCaseEntry {
   readonly id: string;
@@ -152,8 +155,31 @@ function parseExpectedOutcome(expected: string): 'ACCEPT' | 'REJECT' | 'WARN' {
   return 'REJECT';
 }
 
-export function getPreparedTestSuiteCases(): PreparedTestSuiteCase[] {
-  const rawList = testCasesRaw as RawTestCaseEntry[];
+const cachedSuites = new Map<TestSuiteKind, RawTestCaseEntry[]>();
+
+function loadSuiteEntries(suite: TestSuiteKind): RawTestCaseEntry[] {
+  const existing = cachedSuites.get(suite);
+  if (existing) {
+    return existing;
+  }
+  const fileName = suite === 'stress' ? 'test_cases_100_stress.json' : 'test_cases_curated.json';
+  const candidates = [
+    path.resolve(process.cwd(), 'tests', 'data', fileName),
+    path.resolve(process.cwd(), '..', '..', 'tests', 'data', fileName),
+  ];
+  const resolved = candidates.find((p) => fs.existsSync(/*turbopackIgnore: true*/ p));
+  if (!resolved) {
+    throw new Error(`Test suite fixture not found for "${suite}" (${fileName}).`);
+  }
+  const parsed = JSON.parse(
+    fs.readFileSync(/*turbopackIgnore: true*/ resolved, 'utf8'),
+  ) as RawTestCaseEntry[];
+  cachedSuites.set(suite, parsed);
+  return parsed;
+}
+
+export function getPreparedTestSuiteCases(suite: TestSuiteKind = 'curated'): PreparedTestSuiteCase[] {
+  const rawList = loadSuiteEntries(suite);
   return rawList.map((tc) => ({
     id: tc.id,
     category: tc.category,

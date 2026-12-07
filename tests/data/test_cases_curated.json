@@ -1,0 +1,434 @@
+[
+  {
+    "id": "CUR-001",
+    "category": "Length Bounds",
+    "description": "Empty candidate string ('')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-002",
+    "category": "Length Bounds",
+    "description": "Single character below minimum length ('A')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-003",
+    "category": "Length Bounds",
+    "description": "Eight characters below minLength 12 ('K9#mX2!q')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-004",
+    "category": "Length Bounds",
+    "description": "Exact boundary minLength minus one at 11 chars ('K9#mX2!qR7v')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-005",
+    "category": "Length Bounds",
+    "description": "Exact boundary minLength at 12 chars ('K9#mX2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-006",
+    "category": "Length Bounds",
+    "description": "Exact boundary minLength plus one at 13 chars ('K9#mX2!qR7vBn')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-007",
+    "category": "Length Bounds",
+    "description": "Mid-range 20-char compliant password ('K9#mX2!qR7vBn4@wT6zP')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-008",
+    "category": "Length Bounds",
+    "description": "Exact boundary maxLength at 32 chars ('K9#mX2!qR7vBn4@wT6zP8$fL3%hM5!dG')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-009",
+    "category": "Length Bounds",
+    "description": "Exact boundary maxLength plus one at 33 chars ('K9#mX2!qR7vBn4@wT6zP8$fL3%hM5!dGx')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-010",
+    "category": "Length Bounds",
+    "description": "Excessive 40-char password exceeding maxLength 32 ('K9#mX2!qR7vBn4@wT6zP8$fL3%hM5!dGx9@pQ2!z')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-011",
+    "category": "Require Uppercase",
+    "description": "Missing uppercase at 12 chars ('k9#mx2!qr7vb')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-012",
+    "category": "Require Uppercase",
+    "description": "Missing uppercase at 20 chars ('k9#mx2!qr7vbn4@wt6zp')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-013",
+    "category": "Require Uppercase",
+    "description": "Exact 1 uppercase at start ('K9#mx2!qr7vb')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-014",
+    "category": "Require Uppercase",
+    "description": "Exact 1 uppercase at end ('k9#mx2!qr7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-015",
+    "category": "Require Uppercase",
+    "description": "Exact 1 uppercase in middle ('k9#mx2!Qr7vb')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-016",
+    "category": "Require Uppercase",
+    "description": "Multiple uppercase characters ('K9#Mx2!Qr7Vb')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-017",
+    "category": "Require Lowercase",
+    "description": "Missing lowercase at 12 chars ('K9#MX2!QR7VB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-018",
+    "category": "Require Lowercase",
+    "description": "Missing lowercase at 19 chars ('K9#MX2!QR7VB4@WT6ZP')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-019",
+    "category": "Require Lowercase",
+    "description": "Exact 1 lowercase at start ('k9#MX2!QR7VB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-020",
+    "category": "Require Lowercase",
+    "description": "Exact 1 lowercase at end ('K9#MX2!QR7Vb')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-021",
+    "category": "Require Lowercase",
+    "description": "Exact 1 lowercase in middle ('K9#Mx2!QR7VB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-022",
+    "category": "Require Lowercase",
+    "description": "Multiple lowercase characters ('K9#mx2!Qr7vb')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-023",
+    "category": "Require Digit",
+    "description": "Missing digits completely ('Km#Xp!QrVbNw')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-024",
+    "category": "Require Digit",
+    "description": "Only 1 digit at start below require digit 2 ('9m#Xp!QrVbNw')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-025",
+    "category": "Require Digit",
+    "description": "Only 1 digit in middle below require digit 2 ('Km#Xp9!QrVbNw')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-026",
+    "category": "Require Digit",
+    "description": "Only 1 digit at end below require digit 2 ('Km#Xp!QrVbN7')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-027",
+    "category": "Require Digit",
+    "description": "Exact 2 digits separated ('K9#mX2!qRvBn')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-028",
+    "category": "Require Digit",
+    "description": "Exact 2 adjacent non-sequential digits ('K92#mX!qRvBn')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-029",
+    "category": "Require Digit",
+    "description": "Exact 2 identical digits below repeat limit 3 ('K99#mX!qRvBn')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-030",
+    "category": "Require Digit",
+    "description": "Four digits distributed ('K9#m2!qR7v4B')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-031",
+    "category": "Require Special",
+    "description": "Missing special character at 12 chars ('K9mXp2Qr7vBn')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-032",
+    "category": "Require Special",
+    "description": "Missing special character at 18 chars ('K9mXp2Qr7vBn4wT6zP')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-033",
+    "category": "Require Special",
+    "description": "Exact 1 exclamation special character ('K9mXp2!Qr7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-034",
+    "category": "Require Special",
+    "description": "Exact 1 at-sign special character ('K9mXp2@Qr7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-035",
+    "category": "Require Special",
+    "description": "Exact 1 underscore special character ('K9mXp2_Qr7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-036",
+    "category": "Require Special",
+    "description": "Multiple special characters ('K9#mX2!qR7$vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-037",
+    "category": "Forbid Spaces",
+    "description": "Embedded ASCII space character ('K9#mX2 !qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-038",
+    "category": "Forbid Spaces",
+    "description": "Leading ASCII space character (' K9#mX2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-039",
+    "category": "Forbid Spaces",
+    "description": "Trailing ASCII space character ('K9#mX2!qR7vB ')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-040",
+    "category": "Forbid Spaces",
+    "description": "Embedded horizontal tab whitespace ('K9#mX2\\t!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-041",
+    "category": "Forbid Spaces",
+    "description": "Multiple embedded spaces ('K9# mX2! qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-042",
+    "category": "Forbid Spaces",
+    "description": "Compliant password without spaces ('K9#mX2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-043",
+    "category": "Forbid Sequence",
+    "description": "Ascending 3-letter lowercase run abc ('K9#abc2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-044",
+    "category": "Forbid Sequence",
+    "description": "Descending 3-letter lowercase run zyx ('K9#zyx2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-045",
+    "category": "Forbid Sequence",
+    "description": "Ascending 3-letter uppercase run XYZ ('XYZ9#m2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-046",
+    "category": "Forbid Sequence",
+    "description": "Ascending 3-digit run 123 ('K123#mX!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-047",
+    "category": "Forbid Sequence",
+    "description": "Descending 3-digit run 987 ('K987#mX!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-048",
+    "category": "Forbid Sequence",
+    "description": "2-char ascending pairs ab and 12 below threshold 3 ('K12#abX!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-049",
+    "category": "Forbid Sequence",
+    "description": "2-char descending pairs ba and 98 below threshold 3 ('K98#baX!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-050",
+    "category": "Forbid Sequence",
+    "description": "Non-consecutive stepped characters 13 and ac ('K13#acX!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-051",
+    "category": "Forbid Repeated",
+    "description": "Three repeated lowercase chars aaa ('K9#aaa2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-052",
+    "category": "Forbid Repeated",
+    "description": "Three repeated uppercase chars MMM ('MMM9#m2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-053",
+    "category": "Forbid Repeated",
+    "description": "Three repeated digits 777 ('K777#mX2!qRvB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-054",
+    "category": "Forbid Repeated",
+    "description": "Three repeated special chars !!! ('K9#mX2!!!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-055",
+    "category": "Forbid Repeated",
+    "description": "Four repeated lowercase chars zzzz ('K9#zzzz2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-056",
+    "category": "Forbid Repeated",
+    "description": "Two consecutive lowercase aa below threshold 3 ('K9#aaX2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-057",
+    "category": "Forbid Repeated",
+    "description": "Two consecutive digits and specials below threshold 3 ('K55@@mX2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-058",
+    "category": "Forbid Repeated",
+    "description": "Non-consecutive repeated character aXa ('K9#aXa2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-059",
+    "category": "Blacklist & Blocklist",
+    "description": "Contains DSL blacklisted substring password ('K9#password2!B')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-060",
+    "category": "Blacklist & Blocklist",
+    "description": "Contains mixed-case DSL blacklisted substring PaSsWoRd ('K9#PaSsWoRd2!B')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-061",
+    "category": "Blacklist & Blocklist",
+    "description": "Contains DSL blacklisted substring admin ('K9#admin2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-062",
+    "category": "Blacklist & Blocklist",
+    "description": "Contains uppercase DSL blacklisted substring ADMIN ('K9#ADMIN2!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-063",
+    "category": "Blacklist & Blocklist",
+    "description": "Exact built-in breach corpus password ('password123')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-064",
+    "category": "Blacklist & Blocklist",
+    "description": "Leetspeak breach corpus variant ('P@$$w0rd123')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-065",
+    "category": "Blacklist & Blocklist",
+    "description": "Leetspeak admin breach variant ('@dm1n123')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-066",
+    "category": "Blacklist & Blocklist",
+    "description": "Clean high-diversity token absent from blacklist ('K9#zephyr2!qR7vB')",
+    "expected": "ACCEPT"
+  },
+  {
+    "id": "CUR-067",
+    "category": "Strength & Sanitization",
+    "description": "Weak numeric-only string ('492817364518')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-068",
+    "category": "Strength & Sanitization",
+    "description": "Low-diversity uppercase-only string ('KQMXPVZBRWTN')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-069",
+    "category": "Strength & Sanitization",
+    "description": "Low-diversity lowercase-only string ('supercalifragilistic')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-070",
+    "category": "Strength & Sanitization",
+    "description": "Disallowed null byte control character ('K9#mX2\\0!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-071",
+    "category": "Strength & Sanitization",
+    "description": "Disallowed newline control character ('K9#mX2\\n!qR7vB')",
+    "expected": "REJECT"
+  },
+  {
+    "id": "CUR-072",
+    "category": "Strength & Sanitization",
+    "description": "Strong 19-char multi-class passphrase ('Vz8!kQ4#mP9@wR2$xL7')",
+    "expected": "ACCEPT"
+  }
+]
