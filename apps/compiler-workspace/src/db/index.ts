@@ -115,10 +115,14 @@ const COMPILER_WORKSPACE_DDL = [
     actual_verdict TEXT,
     expected_risk TEXT NOT NULL,
     actual_risk TEXT,
+    blocked_at TEXT,
+    risk_match BOOLEAN,
     reason TEXT NOT NULL,
     duration_ms DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (job_id, scenario_id)
   );`,
+  `ALTER TABLE compiler_benchmark_results ADD COLUMN IF NOT EXISTS blocked_at TEXT;`,
+  `ALTER TABLE compiler_benchmark_results ADD COLUMN IF NOT EXISTS risk_match BOOLEAN;`,
   `CREATE INDEX IF NOT EXISTS compiler_benchmark_results_job_status_idx ON compiler_benchmark_results(job_id, status);`,
 ];
 

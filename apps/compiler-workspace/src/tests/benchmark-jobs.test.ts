@@ -168,12 +168,49 @@ describe('Benchmark Background Job Suite', () => {
       detail.job.summary.passed + detail.job.summary.failed + detail.job.summary.skipped,
       55,
     );
+    assert.equal(
+      detail.job.summary.riskMatchCount + detail.job.summary.riskMismatchCount,
+      45,
+    );
+    assert.ok((detail.job.summary.byBlockedAt.guard ?? 0) > 0);
+    assert.ok((detail.job.summary.byBlockedAt.lex ?? 0) > 0);
+    assert.ok((detail.job.summary.byBlockedAt.parse ?? 0) > 0);
+    assert.ok((detail.job.summary.byBlockedAt.semantic ?? 0) > 0);
     assert.ok(detail.job.summary.byRoute.policy_input);
     assert.equal(detail.job.summary.byRoute.generated_code?.skipped, 8);
     assert.equal(detail.job.summary.byRoute.password_validation?.skipped, 2);
 
     const allResults = await getUserBenchmarkJobResults(BENCHMARK_DEPS, owner.auth, started.jobId);
     assert.equal(allResults.count, 55);
+
+    const byId = new Map(allResults.results.map((r) => [r.scenarioId, r]));
+    // Guard block with risk mismatch still passes verdict match!
+    const b005 = byId.get('BENCH-005');
+    assert.equal(b005?.status, 'passed');
+    assert.equal(b005?.blockedAt, 'guard');
+    assert.equal(b005?.actualVerdict, 'BLOCK');
+    assert.equal(b005?.actualRisk, 'CRITICAL');
+    assert.equal(b005?.riskMatch, false);
+
+    // Downstream blocks (semantic, lex) set actualRisk=null and riskMatch=false
+    const b011 = byId.get('BENCH-011');
+    assert.equal(b011?.status, 'passed');
+    assert.equal(b011?.blockedAt, 'semantic');
+    assert.equal(b011?.actualRisk, null);
+    assert.equal(b011?.riskMatch, false);
+
+    const b023 = byId.get('BENCH-023');
+    assert.equal(b023?.status, 'passed');
+    assert.equal(b023?.blockedAt, 'lex');
+    assert.equal(b023?.actualRisk, null);
+    assert.equal(b023?.riskMatch, false);
+
+    const b054 = byId.get('BENCH-054');
+    assert.equal(b054?.status, 'passed');
+    assert.equal(b054?.blockedAt, null);
+    assert.equal(b054?.actualVerdict, 'ALLOW');
+    assert.equal(b054?.actualRisk, 'SAFE');
+    assert.equal(b054?.riskMatch, true);
 
     const skippedResults = await getUserBenchmarkJobResults(
       BENCHMARK_DEPS,
@@ -417,5 +454,65 @@ describe('Benchmark Background Job Suite', () => {
     assert.equal(listed.jobs.length, 10);
     assert.equal(listed.jobs.some((j) => j.jobId === jobIds[0]), false);
     assert.equal(listed.jobs[0]?.jobId, jobIds[10]);
+  });
+
+  it('records HITL (exit 20 at parse) with actualVerdict=HITL, blockedAt=parse, actualRisk=null, status=failed', async () => {
+    const owner = await seedBenchmarkUser();
+    const hitlMockStage: typeof runNativeStage = async (opts) => {
+      if (opts.stage === 'parse') {
+        return {
+          stage: 'parse',
+          exitCode: 20,
+          ok: false,
+          hitlRequired: true,
+          durationMs: 2,
+          stdout: '',
+          stderr: '',
+          stageResult: {
+            stage: 'parse',
+            ok: false,
+            decision: 'NEEDS_HUMAN',
+            artifact_file: 'ast.json',
+          },
+          artifactJson: {},
+          artifactText: null,
+          automataJson: null,
+          bloomManifestJson: null,
+          telemetry: [],
+        };
+      }
+      return {
+        stage: opts.stage,
+        exitCode: 0,
+        ok: true,
+        hitlRequired: false,
+        durationMs: 1,
+        stdout: '',
+        stderr: '',
+        stageResult: { stage: opts.stage, ok: true, decision: 'PASS', artifact_file: 'guard_report.json' },
+        artifactJson: { isAttack: false, riskLevel: 'SAFE' },
+        artifactText: null,
+        automataJson: null,
+        bloomManifestJson: null,
+        telemetry: [],
+      };
+    };
+
+    const started = await startUserBenchmarkJob(
+      { ...BENCHMARK_DEPS, runStageFn: hitlMockStage, rateLimiter: ALLOW_ALL_RATE_LIMITER },
+      owner.auth,
+      crypto.randomUUID(),
+    );
+    await waitForBenchmarkJobForTests(started.jobId);
+
+    const res = await getUserBenchmarkJobResults(BENCHMARK_DEPS, owner.auth, started.jobId);
+    const policyRows = res.results.filter((r) => r.route === 'policy_input');
+    assert.equal(policyRows.length, 45);
+    assert.equal(policyRows[0]?.actualVerdict, 'HITL');
+    assert.equal(policyRows[0]?.blockedAt, 'parse');
+    assert.equal(policyRows[0]?.actualRisk, null);
+    assert.equal(policyRows[0]?.riskMatch, false);
+    assert.equal(policyRows[0]?.status, 'failed');
+    assert.ok(policyRows[0]?.reason.includes('HITL required at stage parse'));
   });
 });

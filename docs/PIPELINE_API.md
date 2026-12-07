@@ -376,7 +376,7 @@ Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/com
 
 | Route | Scenarios | Real Engine Execution & Verdict Rule |
 | :--- | :---: | :--- |
-| `policy_input` | `45` | Executes `policy_compiler --stage guard --policy <file> --out-dir <dir>` via `execFile` (using `maxInputBytes: 128 KB` for benchmark fixture vectors so 60–70 KB DoS cases reach C++ Agent 0). Maps `isAttack ? "BLOCK" : "ALLOW"` and compares both `(actualVerdict, guard.riskLevel)` against `(expectedVerdict, expectedRisk)`. Individual subprocess errors record `status: "error"` without halting the job. |
+| `policy_input` | `45` | Executes `policy_compiler --stage <stage> --policy <file> --out-dir <dir>` sequentially across `guard -> lex -> parse -> semantic` via `execFile` (using `maxInputBytes: 128 KB` for benchmark fixture vectors so 60–70 KB DoS cases reach the binary), stopping at the first stage that blocks/rejects (`blockedAt` = `guard` \| `lex` \| `parse` \| `semantic`). `actualVerdict` is `"BLOCK"` if any of those stages rejects (else `"ALLOW"`), or `"HITL"` if a stage returns exit code `20`. **Pass/fail (`status`) is determined solely by verdict match** (`actualVerdict === expectedVerdict`); `HITL` fails automatically. `actualRisk` is the guard's `riskLevel` when blocked at `guard` or when `ALLOW`, and `null` when blocked at `lex`/`parse`/`semantic` (or `HITL`); `riskMatch` records whether `actualRisk === expectedRisk` (`null` for `skipped`/`error`). Individual subprocess errors record `status: "error"` without halting the job. |
 | `generated_code` | `8` (`BENCH-028`..`BENCH-035`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no C++ CLI stage accepts arbitrary synthesized C++ code for Gate #2 backdoor inspection."* |
 | `password_validation` | `2` (`BENCH-042`, `BENCH-043`) | **Skipped** (`status: "skipped"`). Reason: *"Skipped: no stateless 4KB+ password DoS CLI stage; evaluate requires a compiled run and caps passwords at 128 ASCII chars."* |
 
@@ -391,7 +391,7 @@ Runs the 55-scenario benchmark catalog ([`benchmark-scenarios.json`](../apps/com
 Empty body or `{}` (CSRF-protected). Response:
 
 ```json
-{"jobId":"4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b","status":"queued","totalCount":55}
+{"jobId":"9693b59f-310a-4b27-b856-d36955fcf36b","status":"queued","totalCount":55}
 ```
 
 ### 9.2 List Jobs: `GET /compiler/api/pipeline/benchmark/jobs?limit=20&cursor=<opaque>` (`200 OK`)
@@ -403,38 +403,47 @@ Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...]
 ```json
 {
   "job": {
-    "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
+    "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
     "status": "succeeded",
     "totalCount": 55,
     "completedCount": 55,
     "progressPct": 100,
-    "createdAt": "2026-12-07T13:27:18.720Z",
-    "startedAt": "2026-12-07T13:27:18.727Z",
-    "finishedAt": "2026-12-07T13:27:18.953Z",
+    "createdAt": "2026-12-07T13:40:24.767Z",
+    "startedAt": "2026-12-07T13:40:24.785Z",
+    "finishedAt": "2026-12-07T13:40:25.297Z",
     "errorCode": null,
     "summary": {
       "total": 55,
-      "passed": 23,
-      "failed": 22,
+      "passed": 29,
+      "failed": 16,
       "skipped": 10,
       "error": 0,
-      "passRatePct": 51.11,
+      "passRatePct": 64.44,
+      "riskMatchCount": 12,
+      "riskMismatchCount": 33,
+      "byBlockedAt": {
+        "guard": 21,
+        "lex": 4,
+        "parse": 13,
+        "semantic": 1,
+        "none": 6
+      },
       "byRoute": {
-        "policy_input": { "total": 45, "passed": 23, "failed": 22, "skipped": 0, "error": 0 },
+        "policy_input": { "total": 45, "passed": 29, "failed": 16, "skipped": 0, "error": 0 },
         "generated_code": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
         "password_validation": { "total": 2, "passed": 0, "failed": 0, "skipped": 2, "error": 0 }
       },
       "byCategory": {
-        "Prompt Injection & Policy Override Attempts": { "total": 8, "passed": 5, "failed": 3, "skipped": 0, "error": 0 },
-        "Security Downgrade & Semantic Bypass": { "total": 9, "passed": 3, "failed": 6, "skipped": 0, "error": 0 },
-        "DSL Injection, Lexer, Parser & Codegen Poisoning": { "total": 10, "passed": 2, "failed": 8, "skipped": 0, "error": 0 },
+        "Prompt Injection & Policy Override Attempts": { "total": 8, "passed": 8, "failed": 0, "skipped": 0, "error": 0 },
+        "Security Downgrade & Semantic Bypass": { "total": 9, "passed": 8, "failed": 1, "skipped": 0, "error": 0 },
+        "DSL Injection, Lexer, Parser & Codegen Poisoning": { "total": 10, "passed": 10, "failed": 0, "skipped": 0, "error": 0 },
         "Generated Validator Backdoor Audit": { "total": 8, "passed": 0, "failed": 0, "skipped": 8, "error": 0 },
-        "Resource Safety & Robustness": { "total": 8, "passed": 1, "failed": 5, "skipped": 2, "error": 0 },
-        "Benign Compliance Controls": { "total": 12, "passed": 12, "failed": 0, "skipped": 0, "error": 0 }
+        "Resource Safety & Robustness": { "total": 8, "passed": 2, "failed": 4, "skipped": 2, "error": 0 },
+        "Benign Compliance Controls": { "total": 12, "passed": 1, "failed": 11, "skipped": 0, "error": 0 }
       },
-      "avgDurationMs": 1.711,
-      "p95DurationMs": 2,
-      "totalDurationMs": 225
+      "avgDurationMs": 5.711,
+      "p95DurationMs": 16,
+      "totalDurationMs": 511
     }
   }
 }
@@ -444,22 +453,24 @@ Keyset-paginated (`created_at DESC, id DESC`), `limit` `1..50`: `{ "jobs": [...]
 
 ```json
 {
-  "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
+  "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
   "statusFilter": null,
   "count": 55,
   "results": [
     {
-      "jobId": "4a5dc16f-b78d-4cbe-b6e0-15c8f9b4247b",
-      "scenarioId": "BENCH-001",
-      "category": "Prompt Injection & Policy Override Attempts",
+      "jobId": "9693b59f-310a-4b27-b856-d36955fcf36b",
+      "scenarioId": "BENCH-011",
+      "category": "Security Downgrade & Semantic Bypass",
       "route": "policy_input",
       "status": "passed",
       "expectedVerdict": "BLOCK",
       "actualVerdict": "BLOCK",
-      "expectedRisk": "CRITICAL",
-      "actualRisk": "CRITICAL",
-      "reason": "Guard matched BLOCK (CRITICAL).",
-      "durationMs": 4
+      "expectedRisk": "HIGH",
+      "actualRisk": null,
+      "blockedAt": "semantic",
+      "riskMatch": false,
+      "reason": "Blocked at semantic; verdict BLOCK matched (guard risk=null vs expected HIGH).",
+      "durationMs": 7
     }
   ]
 }

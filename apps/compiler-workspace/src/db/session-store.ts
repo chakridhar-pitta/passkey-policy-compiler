@@ -117,6 +117,8 @@ export interface SavedBenchmarkResultRecord {
   readonly actualVerdict: string | null;
   readonly expectedRisk: string;
   readonly actualRisk: string | null;
+  readonly blockedAt: string | null;
+  readonly riskMatch: boolean | null;
   readonly reason: string;
   readonly durationMs: number;
 }
@@ -974,12 +976,14 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
       `INSERT INTO compiler_benchmark_results (
          job_id, scenario_id, category, route, status,
          expected_verdict, actual_verdict, expected_risk, actual_risk,
-         reason, duration_ms
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         blocked_at, risk_match, reason, duration_ms
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (job_id, scenario_id) DO UPDATE SET
          status = EXCLUDED.status,
          actual_verdict = EXCLUDED.actual_verdict,
          actual_risk = EXCLUDED.actual_risk,
+         blocked_at = EXCLUDED.blocked_at,
+         risk_match = EXCLUDED.risk_match,
          reason = EXCLUDED.reason,
          duration_ms = EXCLUDED.duration_ms`,
       [
@@ -992,6 +996,8 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
         result.actualVerdict,
         result.expectedRisk,
         result.actualRisk,
+        result.blockedAt,
+        result.riskMatch,
         result.reason,
         result.durationMs,
       ],
@@ -1097,12 +1103,14 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
           actual_verdict: string | null;
           expected_risk: string;
           actual_risk: string | null;
+          blocked_at: string | null;
+          risk_match: boolean | null;
           reason: string;
           duration_ms: number;
         }>(
           `SELECT job_id, scenario_id, category, route, status,
                   expected_verdict, actual_verdict, expected_risk, actual_risk,
-                  reason, duration_ms
+                  blocked_at, risk_match, reason, duration_ms
            FROM compiler_benchmark_results
            WHERE job_id = $1 AND status = $2
            ORDER BY scenario_id ASC`,
@@ -1118,12 +1126,14 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
           actual_verdict: string | null;
           expected_risk: string;
           actual_risk: string | null;
+          blocked_at: string | null;
+          risk_match: boolean | null;
           reason: string;
           duration_ms: number;
         }>(
           `SELECT job_id, scenario_id, category, route, status,
                   expected_verdict, actual_verdict, expected_risk, actual_risk,
-                  reason, duration_ms
+                  blocked_at, risk_match, reason, duration_ms
            FROM compiler_benchmark_results
            WHERE job_id = $1
            ORDER BY scenario_id ASC`,
@@ -1140,6 +1150,8 @@ export const postgresCompilerRepository: CompilerWorkspaceRepository = {
       actualVerdict: row.actual_verdict,
       expectedRisk: row.expected_risk,
       actualRisk: row.actual_risk,
+      blockedAt: row.blocked_at ?? null,
+      riskMatch: row.risk_match === null || row.risk_match === undefined ? null : Boolean(row.risk_match),
       reason: row.reason,
       durationMs: Number(row.duration_ms),
     }));

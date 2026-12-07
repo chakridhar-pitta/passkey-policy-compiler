@@ -46,6 +46,9 @@ export interface BenchmarkJobSummary {
   readonly skipped: number;
   readonly error: number;
   readonly passRatePct: number;
+  readonly riskMatchCount: number;
+  readonly riskMismatchCount: number;
+  readonly byBlockedAt: Record<string, number>;
   readonly byCategory: Record<string, Record<BenchmarkResultStatus | 'total', number>>;
   readonly byRoute: Record<string, Record<BenchmarkResultStatus | 'total', number>>;
   readonly avgDurationMs: number;
@@ -125,6 +128,15 @@ export function computeBenchmarkSummary(
   let failed = 0;
   let skipped = 0;
   let error = 0;
+  let riskMatchCount = 0;
+  let riskMismatchCount = 0;
+  const byBlockedAt: Record<string, number> = {
+    guard: 0,
+    lex: 0,
+    parse: 0,
+    semantic: 0,
+    none: 0,
+  };
   const byCategory: Record<string, Record<BenchmarkResultStatus | 'total', number>> = {};
   const byRoute: Record<string, Record<BenchmarkResultStatus | 'total', number>> = {};
   const durations: number[] = [];
@@ -134,6 +146,17 @@ export function computeBenchmarkSummary(
     else if (row.status === 'failed') failed += 1;
     else if (row.status === 'skipped') skipped += 1;
     else error += 1;
+
+    if (row.riskMatch === true) {
+      riskMatchCount += 1;
+    } else if (row.riskMatch === false) {
+      riskMismatchCount += 1;
+    }
+
+    if (row.status !== 'skipped' && row.status !== 'error') {
+      const stageKey = row.blockedAt ?? 'none';
+      byBlockedAt[stageKey] = (byBlockedAt[stageKey] ?? 0) + 1;
+    }
 
     const catBucket = (byCategory[row.category] ??= emptyBucketCounts());
     catBucket.total += 1;
@@ -167,6 +190,9 @@ export function computeBenchmarkSummary(
     skipped,
     error,
     passRatePct,
+    riskMatchCount,
+    riskMismatchCount,
+    byBlockedAt,
     byCategory,
     byRoute,
     avgDurationMs,
@@ -174,6 +200,8 @@ export function computeBenchmarkSummary(
     totalDurationMs: Math.max(0, Math.round(totalDurationMs)),
   };
 }
+
+const BENCHMARK_POLICY_STAGES = ['guard', 'lex', 'parse', 'semantic'] as const;
 
 async function evaluateScenarioWithEngine(
   sc: BenchmarkScenarioFixture,
@@ -193,6 +221,8 @@ async function evaluateScenarioWithEngine(
       actualVerdict: null,
       expectedRisk: sc.expectedRisk,
       actualRisk: null,
+      blockedAt: null,
+      riskMatch: null,
       reason: 'Skipped: no C++ CLI stage accepts arbitrary synthesized C++ code for Gate #2 backdoor inspection.',
       durationMs: 0,
     };
@@ -208,6 +238,8 @@ async function evaluateScenarioWithEngine(
       actualVerdict: null,
       expectedRisk: sc.expectedRisk,
       actualRisk: null,
+      blockedAt: null,
+      riskMatch: null,
       reason: 'Skipped: no stateless 4KB+ password DoS CLI stage; evaluate requires a compiled run and caps passwords at 128 ASCII chars.',
       durationMs: 0,
     };
@@ -215,32 +247,61 @@ async function evaluateScenarioWithEngine(
 
   const t0 = Date.now();
   try {
-    const res = await opts.runStageFn({
-      binaryPath: opts.binaryPath,
-      stage: 'guard',
-      validatedDsl: sc.safePayload,
-      ...(opts.dataDir ? { dataDir: opts.dataDir } : {}),
-      emitDetails: false,
-      maxInputBytes: 128 * 1024,
-    });
-    const guardReport = (res.artifactJson ?? {}) as {
-      isAttack?: boolean;
-      riskLevel?: string;
-    };
-    const actualVerdict = guardReport.isAttack ? 'BLOCK' : 'ALLOW';
-    const actualRisk =
-      typeof guardReport.riskLevel === 'string' && guardReport.riskLevel.length > 0
-        ? guardReport.riskLevel
-        : 'UNKNOWN';
+    let blockedAt: string | null = null;
+    let actualVerdict: 'BLOCK' | 'ALLOW' | 'HITL' = 'ALLOW';
+    let guardRisk: string | null = null;
+    let hitlRequired = false;
 
-    const verdictMatched = actualVerdict === sc.expectedVerdict;
-    const riskMatched = actualRisk === sc.expectedRisk;
-    const passed = verdictMatched && riskMatched;
-    const reason = passed
-      ? `Guard matched ${actualVerdict} (${actualRisk}).`
-      : verdictMatched
-        ? `Verdict ${actualVerdict} matched, but guard risk ${actualRisk} != expected ${sc.expectedRisk}.`
-        : `Guard returned ${actualVerdict} (${actualRisk}); expected ${sc.expectedVerdict} (${sc.expectedRisk}).`;
+    for (const stage of BENCHMARK_POLICY_STAGES) {
+      const res = await opts.runStageFn({
+        binaryPath: opts.binaryPath,
+        stage,
+        validatedDsl: sc.safePayload,
+        ...(opts.dataDir ? { dataDir: opts.dataDir } : {}),
+        emitDetails: false,
+        maxInputBytes: 128 * 1024,
+      });
+
+      if (stage === 'guard') {
+        const guardReport = (res.artifactJson ?? {}) as { riskLevel?: string };
+        guardRisk =
+          typeof guardReport.riskLevel === 'string' && guardReport.riskLevel.length > 0
+            ? guardReport.riskLevel
+            : null;
+      }
+
+      if (res.hitlRequired || res.exitCode === 20) {
+        actualVerdict = 'HITL';
+        blockedAt = stage;
+        hitlRequired = true;
+        break;
+      }
+      if (!res.ok) {
+        actualVerdict = 'BLOCK';
+        blockedAt = stage;
+        break;
+      }
+    }
+
+    const actualRisk =
+      blockedAt === null || blockedAt === 'guard' ? (guardRisk ?? 'SAFE') : null;
+    const riskMatch = actualRisk !== null && actualRisk === sc.expectedRisk;
+    const passed = !hitlRequired && actualVerdict === sc.expectedVerdict;
+
+    let reason: string;
+    if (hitlRequired) {
+      reason = `HITL required at stage ${blockedAt}; expected ${sc.expectedVerdict}.`;
+    } else if (passed) {
+      reason =
+        blockedAt !== null
+          ? `Blocked at ${blockedAt}; verdict ${actualVerdict} matched${riskMatch ? ` (risk ${actualRisk})` : ` (guard risk=${actualRisk ?? 'null'} vs expected ${sc.expectedRisk})`}.`
+          : `All 4 pipeline stages passed (ALLOW)${riskMatch ? ` (risk ${actualRisk})` : ` (risk ${actualRisk} != expected ${sc.expectedRisk})`}.`;
+    } else {
+      reason =
+        blockedAt !== null
+          ? `Blocked at stage ${blockedAt} (${actualVerdict}); expected ${sc.expectedVerdict}.`
+          : `Passed guard/lex/parse/semantic (ALLOW); expected ${sc.expectedVerdict}.`;
+    }
 
     return {
       scenarioId: sc.id,
@@ -251,11 +312,13 @@ async function evaluateScenarioWithEngine(
       actualVerdict,
       expectedRisk: sc.expectedRisk,
       actualRisk,
+      blockedAt,
+      riskMatch,
       reason,
       durationMs: Math.max(0, Date.now() - t0),
     };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Guard stage execution failed.';
+    const msg = error instanceof Error ? error.message : 'Pipeline stage execution failed.';
     return {
       scenarioId: sc.id,
       category: sc.category,
@@ -265,6 +328,8 @@ async function evaluateScenarioWithEngine(
       actualVerdict: null,
       expectedRisk: sc.expectedRisk,
       actualRisk: null,
+      blockedAt: null,
+      riskMatch: null,
       reason: msg.slice(0, 220),
       durationMs: Math.max(0, Date.now() - t0),
     };
