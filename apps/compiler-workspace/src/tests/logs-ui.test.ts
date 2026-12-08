@@ -57,6 +57,8 @@ const rawJsonDrawerUrl = transpileModule(path.join('components', 'logs', 'ui', '
 transpileModule(path.join('components', 'logs', 'ui', 'index.ts'));
 const telemetrySubPanelUrl = transpileModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
 const tokensSubPanelUrl = transpileModule(path.join('components', 'logs', 'TokensSubPanel.tsx'));
+const astTreeLayoutUrl = transpileModule(path.join('components', 'logs', 'ast-tree-layout.ts'));
+const astIrSubPanelUrl = transpileModule(path.join('components', 'logs', 'AstIrSubPanel.tsx'));
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -84,6 +86,34 @@ const { TelemetrySubPanel } = (await import(telemetrySubPanelUrl)) as {
 };
 const { TokensSubPanel } = (await import(tokensSubPanelUrl)) as {
   TokensSubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const {
+  buildAstTree,
+  buildIrGroups,
+  getDefaultCollapsedIds,
+  layoutTidyTree,
+  MAX_RENDERED_AST_NODES,
+} = (await import(astTreeLayoutUrl)) as {
+  buildAstTree: (ast: unknown) => { id: string; children: Array<{ id: string }> };
+  buildIrGroups: (ir: unknown) => Array<{ id: string; title: string; rules: unknown[] }>;
+  getDefaultCollapsedIds: (root: unknown) => Set<string>;
+  layoutTidyTree: (
+    root: unknown,
+    collapsed: ReadonlySet<string>,
+    maxNodes?: number,
+  ) => {
+    nodes: Array<{ x: number; y: number; width: number; height: number; node: { depth: number } }>;
+    edges: Array<{ id: string }>;
+    width: number;
+    height: number;
+    totalTreeNodes: number;
+    visibleNodeCount: number;
+    truncatedCount: number;
+  };
+  MAX_RENDERED_AST_NODES: number;
+};
+const { AstIrSubPanel } = (await import(astIrSubPanelUrl)) as {
+  AstIrSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -440,5 +470,125 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
     assert(errHtml.includes('Unable to load Tokens:'));
     assert(errHtml.includes('Stage read failed.'));
     assert(errHtml.includes('Retry'));
+  });
+
+  it('computes non-overlapping tidy AST tree layout, auto-collapse, 300-node cap, and IR groups', () => {
+    const sampleAst = {
+      nodeCount: 5,
+      nodes: [
+        { line: 1, col: 1, repr: 'LengthConstraint[min: 12]', nodeType: 'LengthConstraint', boundType: 'min', length: 12 },
+        { line: 2, col: 1, repr: 'CharacterConstraint[uppercase >= 1]', nodeType: 'CharacterConstraint', charClass: 'uppercase', minCount: 1 },
+        { line: 3, col: 1, repr: 'PatternConstraint[forbid spaces]', nodeType: 'PatternConstraint', patternType: 'spaces', threshold: 1 },
+        { line: 4, col: 1, repr: 'DictionaryConstraint[blacklist: "password"]', nodeType: 'DictionaryConstraint', blacklistedWord: 'password' },
+        { line: 5, col: 1, repr: 'StrengthConstraint[minLevel: strong]', nodeType: 'StrengthConstraint', minimumLevel: 'strong' },
+      ],
+    };
+    const root = buildAstTree(sampleAst);
+    const layout = layoutTidyTree(root, new Set());
+    assert.equal(layout.nodes.length, 14);
+    assert.equal(layout.edges.length, 13);
+    assert.equal(layout.truncatedCount, 0);
+
+    // Ensure no two nodes at the same depth overlap horizontally
+    const byDepth = new Map<number, Array<{ x: number; width: number }>>();
+    for (const box of layout.nodes) {
+      const list = byDepth.get(box.node.depth) ?? [];
+      list.push({ x: box.x, width: box.width });
+      byDepth.set(box.node.depth, list);
+    }
+    for (const boxes of byDepth.values()) {
+      boxes.sort((a, b) => a.x - b.x);
+      for (let i = 1; i < boxes.length; i += 1) {
+        assert(boxes[i]!.x >= boxes[i - 1]!.x + boxes[i - 1]!.width, 'AST nodes overlapped horizontally');
+      }
+    }
+
+    // Large tree auto-collapses deeper levels and enforces 300-node render cap
+    const largeAst = {
+      nodeCount: 220,
+      nodes: Array.from({ length: 220 }, (_, i) => ({
+        line: i + 1,
+        col: 1,
+        repr: `DictionaryConstraint[blacklist: "word${i}"]`,
+        nodeType: 'DictionaryConstraint',
+        blacklistedWord: `word${i}`,
+      })),
+    };
+    const largeRoot = buildAstTree(largeAst);
+    const defaultCollapsed = getDefaultCollapsedIds(largeRoot);
+    assert(defaultCollapsed.size > 0);
+    const capped = layoutTidyTree(largeRoot, new Set(), MAX_RENDERED_AST_NODES);
+    assert.equal(capped.visibleNodeCount, MAX_RENDERED_AST_NODES);
+    assert(capped.truncatedCount > 0);
+
+    const groups = buildIrGroups({
+      originalNodeCount: 12,
+      optimizedNodeCount: 12,
+      semanticEquivalence: true,
+      length: { minLength: 12, maxLength: 32 },
+      charClass: { minUpper: 1, minLower: 1, minDigit: 2, minSpecial: 1 },
+      pattern: { forbidSpaces: true, sequenceLimit: 3, repetitionLimit: 3 },
+      security: { strengthRequirement: 'strong', blacklist: ['password', 'admin'] },
+    });
+    assert.equal(groups.length, 4);
+    assert.equal(groups[0]!.title, 'Length Bounds');
+    assert.equal(groups[3]!.rules.length, 3);
+  });
+
+  it('renders merged AstIrSubPanel side-by-side with SVG graph, controls, node details, IR groups, and Raw IR JSON', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AstIrSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        astState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            nodeCount: 3,
+            ok: true,
+            decision: 'PROCEED',
+            nodes: [
+              { line: 1, col: 1, repr: 'LengthConstraint[min: 12]', nodeType: 'LengthConstraint', boundType: 'min', length: 12 },
+              { line: 2, col: 1, repr: 'CharacterConstraint[digit >= 2]', nodeType: 'CharacterConstraint', charClass: 'digit', minCount: 2 },
+              { line: 3, col: 1, repr: 'StrengthConstraint[minLevel: strong]', nodeType: 'StrengthConstraint', minimumLevel: 'strong' },
+            ],
+          },
+        },
+        irState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            originalNodeCount: 3,
+            optimizedNodeCount: 3,
+            semanticEquivalence: true,
+            length: { minLength: 12, maxLength: -1 },
+            charClass: { minUpper: 0, minLower: 0, minDigit: 2, minSpecial: 0 },
+            pattern: { forbidSpaces: false, sequenceLimit: -1, repetitionLimit: -1 },
+            security: { strengthRequirement: 'strong', blacklist: [] },
+            ok: true,
+            decision: 'PROCEED',
+          },
+        },
+        onRetryAst: () => {},
+        onRetryIr: () => {},
+        onOpenAutomata: () => {},
+      }),
+    );
+
+    assert(html.includes('Syntax tree'));
+    assert(html.includes('Intermediate representation'));
+    assert(html.includes('Graph'));
+    assert(html.includes('Outline'));
+    assert(html.includes('Export SVG'));
+    assert(html.includes('Export PNG'));
+    assert(html.includes('Copy JSON'));
+    assert(html.includes('Node details'));
+    assert(html.includes('Legend'));
+    assert(html.includes('Length Bounds'));
+    assert(html.includes('Character Classes'));
+    assert(html.includes('Pattern Restrictions'));
+    assert(html.includes('Security &amp; Blocklist'));
+    assert(html.includes('Raw IR JSON'));
   });
 });

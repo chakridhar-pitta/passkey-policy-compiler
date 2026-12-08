@@ -83,6 +83,10 @@ transpileComponentModule(path.join('components', 'logs', 'ui', 'RawJsonDrawer.ts
 transpileComponentModule(path.join('components', 'logs', 'ui', 'index.ts'));
 transpileComponentModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
 transpileComponentModule(path.join('components', 'logs', 'TokensSubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ast-tree-layout.ts'));
+const astIrSubPanelUrl = transpileComponentModule(
+  path.join('components', 'logs', 'AstIrSubPanel.tsx'),
+);
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(
@@ -126,6 +130,9 @@ const {
 };
 const { LogsTabPanel } = (await import(logsTabUrl)) as {
   LogsTabPanel: React.ComponentType<Record<string, unknown>>;
+};
+const { AstIrSubPanel } = (await import(astIrSubPanelUrl)) as {
+  AstIrSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 const { BenchmarkTabPanel, startBenchmarkBackoffPolling } = (await import(benchmarkTabUrl)) as {
   BenchmarkTabPanel: React.ComponentType<Record<string, unknown>>;
@@ -261,7 +268,7 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
     fs.rmSync(tempTsxDir, { recursive: true, force: true });
   });
 
-  it('defines all 5 top-level tabs and all 9 Logs sub-tabs active in Step 10', () => {
+  it('defines all 5 top-level tabs and all 8 active Logs sub-tabs (merged AST & IR)', () => {
     assert.deepEqual(
       WORKSPACE_TABS.map((t) => ({ id: t.id, active: t.active })),
       [
@@ -272,9 +279,10 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
         { id: 'attack-sim', active: true },
       ],
     );
-    assert.equal(LOGS_SUB_TABS.length, 9);
-    assert.equal(LOGS_SUB_TABS.filter((t) => t.active).length, 9);
+    assert.equal(LOGS_SUB_TABS.length, 8);
+    assert.equal(LOGS_SUB_TABS.filter((t) => t.active).length, 8);
     assert.equal(LOGS_SUB_TABS.filter((t) => !t.active).length, 0);
+    assert(LOGS_SUB_TABS.some((t) => t.id === 'ast-ir' && t.label === 'AST & IR'));
 
     assert.match(DEFAULT_DSL2_SAMPLE, /minLength 12/);
     assert.match(DEFAULT_DSL2_SAMPLE, /require uppercase 1/);
@@ -388,7 +396,7 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
     assert(hitlHtml.includes('Approve B: require uppercase 2'));
   });
 
-  it('renders LogsTabPanel 9 sub-tabs and Telemetry/Diagnostics states', () => {
+  it('renders LogsTabPanel 8 sub-tabs and Telemetry/Diagnostics states', () => {
     const baseLogsProps = {
       activeSubTab: 'telemetry-diagnostics',
       selectedRunId: null,
@@ -530,11 +538,22 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
     );
     assert(tokensUnavail.includes('Tokens Unavailable'));
 
-    // AST tree view
-    const astHtml = renderToStaticMarkup(
-      React.createElement(AstTreeSubPanel, {
+    // Merged AST & IR panel
+    const automataRef = {
+      available: true,
+      sizeBytes: 248192,
+      fetchUrl: `/compiler/api/pipeline/runs/${runId}/stages/automata`,
+      metrics: {
+        nfaStateCount: 586,
+        rawDfaStateCount: 395,
+        minDfaStateCount: 394,
+        compressionRatio: 0.253,
+      },
+    };
+    const astIrHtml = renderToStaticMarkup(
+      React.createElement(AstIrSubPanel, {
         selectedRunId: runId,
-        state: {
+        astState: {
           status: 'ready',
           message: null,
           code: null,
@@ -561,30 +580,7 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
             ],
           },
         },
-        onRetry: () => {},
-      }),
-    );
-    assert(astHtml.includes('PolicyAST'));
-    assert(astHtml.includes('LengthConstraint'));
-    assert(astHtml.includes('Line 1:1'));
-    assert(astHtml.includes('blacklistedWord:'));
-
-    // IR with automata reference
-    const automataRef = {
-      available: true,
-      sizeBytes: 248192,
-      fetchUrl: `/compiler/api/pipeline/runs/${runId}/stages/automata`,
-      metrics: {
-        nfaStateCount: 586,
-        rawDfaStateCount: 395,
-        minDfaStateCount: 394,
-        compressionRatio: 0.253,
-      },
-    };
-    const irHtml = renderToStaticMarkup(
-      React.createElement(IrSubPanel, {
-        selectedRunId: runId,
-        state: {
+        irState: {
           status: 'ready',
           message: null,
           code: null,
@@ -601,13 +597,20 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
             decision: 'PROCEED',
           },
         },
-        onRetry: () => {},
+        onRetryAst: () => {},
+        onRetryIr: () => {},
         onOpenAutomata: () => {},
       }),
     );
-    assert(irHtml.includes('Verified (true)'));
-    assert(irHtml.includes(automataRef.fetchUrl));
-    assert(irHtml.includes('Lazy-load Automata DFA'));
+    assert(astIrHtml.includes('PolicyAST'));
+    assert(astIrHtml.includes('Length'));
+    assert(astIrHtml.includes('Line 1:1'));
+    assert(astIrHtml.includes('Verified (true)'));
+    assert(astIrHtml.includes(automataRef.fetchUrl));
+    assert(astIrHtml.includes('Lazy-load Automata DFA'));
+    // Keep unused-export sanity check for legacy references if still exported
+    assert.equal(typeof AstTreeSubPanel, 'function');
+    assert.equal(typeof IrSubPanel, 'function');
 
     // Automata using reference + DFA states
     const automataHtml = renderToStaticMarkup(

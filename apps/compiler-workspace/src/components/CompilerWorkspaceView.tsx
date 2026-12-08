@@ -395,11 +395,11 @@ export function CompilerWorkspaceView({
         case 'tokens':
           await loadStageForRun(runId, 'tokens', force);
           break;
-        case 'ast':
-          await loadStageForRun(runId, 'ast', force);
-          break;
-        case 'ir':
-          await loadStageForRun(runId, 'ir', force);
+        case 'ast-ir':
+          await Promise.all([
+            loadStageForRun(runId, 'ast', force),
+            loadStageForRun(runId, 'ir', force),
+          ]);
           break;
         case 'automata':
           await loadAutomataLazily(runId, force);
@@ -916,6 +916,9 @@ export function CompilerWorkspaceView({
           }}
           onRefreshActiveSubTab={() =>
             selectedRunId ? loadSubTabData(activeLogsSubTab, selectedRunId, true) : Promise.resolve()
+          }
+          onRetryStage={(stage) =>
+            selectedRunId ? loadStageForRun(selectedRunId, stage, true) : Promise.resolve()
           }
           onSelectTestSuite={(suite) => {
             setSelectedTestSuite(suite);

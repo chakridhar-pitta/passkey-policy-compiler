@@ -3,8 +3,7 @@ export type StudioTabId = 'compiler' | 'password-test' | 'logs' | 'benchmark' | 
 export type LogsSubTabId =
   | 'telemetry-diagnostics'
   | 'tokens'
-  | 'ast'
-  | 'ir'
+  | 'ast-ir'
   | 'automata'
   | 'generated-code'
   | 'security-analysis'
@@ -48,8 +47,7 @@ export const WORKSPACE_TABS: readonly StudioTabDef[] = [
 export const LOGS_SUB_TABS: readonly LogsSubTabDef[] = [
   { id: 'telemetry-diagnostics', label: 'Telemetry/Diagnostics', active: true },
   { id: 'tokens', label: 'Tokens', active: true },
-  { id: 'ast', label: 'AST', active: true },
-  { id: 'ir', label: 'IR', active: true },
+  { id: 'ast-ir', label: 'AST & IR', active: true },
   { id: 'automata', label: 'Automata', active: true },
   { id: 'generated-code', label: 'Generated Code', active: true },
   { id: 'security-analysis', label: 'Security', active: true },

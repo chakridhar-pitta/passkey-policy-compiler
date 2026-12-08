@@ -18,14 +18,13 @@ import {
   type TokensStagePayload,
   type ValidatorStagePayload,
 } from '@/lib/compiler/pipeline-client';
+import { AstIrSubPanel } from './logs/AstIrSubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
 import {
-  AstTreeSubPanel,
   AutomataSubPanel,
   BlocklistBloomSubPanel,
   GeneratedCodeSubPanel,
-  IrSubPanel,
   SecuritySubPanel,
   type StageSlotState,
   TestResultsSubPanel,
@@ -57,6 +56,7 @@ export interface LogsTabPanelProps {
   readonly onSelectSubTab: (subTabId: LogsSubTabId) => void;
   readonly onSelectRunId: (runId: string) => void;
   readonly onRefreshActiveSubTab: () => void | Promise<void>;
+  readonly onRetryStage?: ((stage: 'ast' | 'ir') => void | Promise<unknown>) | undefined;
   readonly onSelectTestSuite: (suite: TestSuiteKind) => void;
   readonly onRunTestSuite: (runId: string, suite: TestSuiteKind) => void | Promise<void>;
   readonly onLoadArtifactCode: (artifactId: string) => void;
@@ -89,6 +89,7 @@ export function LogsTabPanel({
   onSelectSubTab,
   onSelectRunId,
   onRefreshActiveSubTab,
+  onRetryStage,
   onSelectTestSuite,
   onRunTestSuite,
   onLoadArtifactCode,
@@ -101,8 +102,7 @@ export function LogsTabPanel({
   const activeLoading =
     (activeSubTab === 'telemetry-diagnostics' && telemetryState.status === 'loading') ||
     (activeSubTab === 'tokens' && tokensState.status === 'loading') ||
-    (activeSubTab === 'ast' && astState.status === 'loading') ||
-    (activeSubTab === 'ir' && irState.status === 'loading') ||
+    (activeSubTab === 'ast-ir' && (astState.status === 'loading' || irState.status === 'loading')) ||
     (activeSubTab === 'automata' && automataState.status === 'loading') ||
     (activeSubTab === 'generated-code' &&
       (validatorState.status === 'loading' || codeState.status === 'loading')) ||
@@ -203,20 +203,18 @@ export function LogsTabPanel({
             onRetry={() => void onRefreshActiveSubTab()}
           />
         </div>
-      ) : activeSubTab === 'ast' ? (
-        <div id="subpanel-ast" role="tabpanel" aria-labelledby="subtab-ast">
-          <AstTreeSubPanel
+      ) : activeSubTab === 'ast-ir' ? (
+        <div id="subpanel-ast-ir" role="tabpanel" aria-labelledby="subtab-ast-ir">
+          <AstIrSubPanel
             selectedRunId={selectedRunId}
-            state={astState}
-            onRetry={() => void onRefreshActiveSubTab()}
-          />
-        </div>
-      ) : activeSubTab === 'ir' ? (
-        <div id="subpanel-ir" role="tabpanel" aria-labelledby="subtab-ir">
-          <IrSubPanel
-            selectedRunId={selectedRunId}
-            state={irState}
-            onRetry={() => void onRefreshActiveSubTab()}
+            astState={astState}
+            irState={irState}
+            onRetryAst={() =>
+              void (onRetryStage ? onRetryStage('ast') : onRefreshActiveSubTab())
+            }
+            onRetryIr={() =>
+              void (onRetryStage ? onRetryStage('ir') : onRefreshActiveSubTab())
+            }
             onOpenAutomata={() => onSelectSubTab('automata')}
           />
         </div>
