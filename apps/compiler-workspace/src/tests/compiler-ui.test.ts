@@ -89,6 +89,8 @@ const astIrSubPanelUrl = transpileComponentModule(
 );
 transpileComponentModule(path.join('components', 'logs', 'dfa-layout.ts'));
 transpileComponentModule(path.join('components', 'logs', 'AutomataSubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'code-tokenizer.ts'));
+transpileComponentModule(path.join('components', 'logs', 'GeneratedCodeSubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(
@@ -680,7 +682,8 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
         exportBusy: false,
       }),
     );
-    assert(codeHtml.includes('bool validate_password'));
+    assert(codeHtml.includes('validate_password'));
+    assert(codeHtml.includes('logs-tok-keyword'));
     assert(codeHtml.includes('Copy code'));
     assert(codeHtml.includes('Download C++ validator'));
 

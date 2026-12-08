@@ -20,11 +20,11 @@ import {
 } from '@/lib/compiler/pipeline-client';
 import { AstIrSubPanel } from './logs/AstIrSubPanel';
 import { AutomataSubPanel } from './logs/AutomataSubPanel';
+import { GeneratedCodeSubPanel } from './logs/GeneratedCodeSubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
 import {
   BlocklistBloomSubPanel,
-  GeneratedCodeSubPanel,
   SecuritySubPanel,
   type StageSlotState,
   TestResultsSubPanel,

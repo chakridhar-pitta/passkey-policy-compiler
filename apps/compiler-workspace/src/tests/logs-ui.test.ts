@@ -61,6 +61,10 @@ const astTreeLayoutUrl = transpileModule(path.join('components', 'logs', 'ast-tr
 const astIrSubPanelUrl = transpileModule(path.join('components', 'logs', 'AstIrSubPanel.tsx'));
 const dfaLayoutUrl = transpileModule(path.join('components', 'logs', 'dfa-layout.ts'));
 const automataSubPanelUrl = transpileModule(path.join('components', 'logs', 'AutomataSubPanel.tsx'));
+const codeTokenizerUrl = transpileModule(path.join('components', 'logs', 'code-tokenizer.ts'));
+const generatedCodeSubPanelUrl = transpileModule(
+  path.join('components', 'logs', 'GeneratedCodeSubPanel.tsx'),
+);
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -148,6 +152,16 @@ const {
 };
 const { AutomataSubPanel } = (await import(automataSubPanelUrl)) as {
   AutomataSubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const { formatCodeByteSize, tokenizeCodeLines } = (await import(codeTokenizerUrl)) as {
+  formatCodeByteSize: (bytes: number | null | undefined) => string;
+  tokenizeCodeLines: (
+    lines: readonly string[],
+    language: 'cpp' | 'json',
+  ) => Array<Array<{ kind: string; text: string }>>;
+};
+const { GeneratedCodeSubPanel } = (await import(generatedCodeSubPanelUrl)) as {
+  GeneratedCodeSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -749,5 +763,136 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
       }),
     );
     assert(missingHtml.includes('Not provided by engine'));
+  });
+
+  it('tokenizes C++17 and JSON lines without dependencies and formats byte sizes', () => {
+    assert.equal(formatCodeByteSize(null), 'Not provided by engine');
+    assert.equal(formatCodeByteSize(512), '512 B');
+    assert.equal(formatCodeByteSize(2048), '2.0 KB');
+
+    const cppLines = [
+      '#include <string>',
+      '/* block start',
+      '   still comment */',
+      'static const int kMin = 12; // length',
+      'return "ok\\"";',
+    ];
+    const cppTokens = tokenizeCodeLines(cppLines, 'cpp');
+    assert.equal(cppTokens[0]![0]!.kind, 'preprocessor');
+    assert.equal(cppTokens[1]![0]!.kind, 'comment');
+    assert.equal(cppTokens[2]![0]!.kind, 'comment');
+    assert(cppTokens[3]!.some((t) => t.kind === 'keyword' && t.text === 'const'));
+    assert(cppTokens[3]!.some((t) => t.kind === 'number' && t.text === '12'));
+    assert(cppTokens[3]!.some((t) => t.kind === 'comment' && t.text === '// length'));
+    assert(cppTokens[4]!.some((t) => t.kind === 'string' && t.text === '"ok\\""'));
+
+    const jsonTokens = tokenizeCodeLines(['{"ok": true, "m_bits": 43133}'], 'json');
+    assert(jsonTokens[0]!.some((t) => t.kind === 'string' && t.text === '"ok"'));
+    assert(jsonTokens[0]!.some((t) => t.kind === 'keyword' && t.text === 'true'));
+    assert(jsonTokens[0]!.some((t) => t.kind === 'number' && t.text === '43133'));
+  });
+
+  it('renders GeneratedCodeSubPanel KPIs, file selector, light syntax viewer, wrap toggle, line cap, and empty/error states', () => {
+    const sampleCode = [
+      '// Hardened validator',
+      '#include <string>',
+      'bool validate(const std::string& pw) { return pw.size() >= 12; }',
+    ].join('\n');
+
+    const html = renderToStaticMarkup(
+      React.createElement(GeneratedCodeSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        validatorState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            artifactId: '33333333-3333-4333-8333-333333333333',
+            cppSizeBytes: 2048,
+            sha256Hex: 'abcdef1234567890fedcba',
+            bloomManifest: { generator: 'AGENT-05', bloom_filter: { m_bits: 43133 } },
+            ok: true,
+            decision: 'PROCEED',
+          },
+        },
+        codeState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: { code: sampleCode, sha256Hex: 'abcdef1234567890fedcba' },
+        },
+        onRetryValidator: () => {},
+        onLoadCode: () => {},
+        onDownloadArtifact: () => {},
+        exportBusy: false,
+      }),
+    );
+
+    assert(html.includes('Generated Files'));
+    assert(html.includes('Total Size'));
+    assert(html.includes('Codegen Decision'));
+    assert(html.includes('SHA-256 Digest'));
+    assert(html.includes('validator.cpp (C++17)'));
+    assert(html.includes('generated_bloom_manifest.json (JSON)'));
+    assert(html.includes('Wrap lines'));
+    assert(html.includes('Copy code'));
+    assert(html.includes('Download C++ validator'));
+    assert(html.includes('logs-tok-comment'));
+    assert(html.includes('logs-tok-keyword'));
+    assert(html.includes('logs-tok-number'));
+
+    // Large file > 400 lines shows cap button
+    const bigCode = Array.from({ length: 450 }, (_, i) => `int x_${i} = ${i};`).join('\n');
+    const bigHtml = renderToStaticMarkup(
+      React.createElement(GeneratedCodeSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        validatorState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: { artifactId: '33333333-3333-4333-8333-333333333333', ok: true },
+        },
+        codeState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: { code: bigCode, sha256Hex: null },
+        },
+        onRetryValidator: () => {},
+        onLoadCode: () => {},
+        onDownloadArtifact: () => {},
+        exportBusy: false,
+      }),
+    );
+    assert(bigHtml.includes('Show all (450 lines)'));
+    assert(bigHtml.includes('x_399'));
+    assert(!bigHtml.includes('x_449'));
+
+    const missingHtml = renderToStaticMarkup(
+      React.createElement(GeneratedCodeSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        validatorState: { status: 'unavailable', message: null, code: null, data: null },
+        codeState: { status: 'idle', message: null, code: null, data: null },
+        onRetryValidator: () => {},
+        onLoadCode: () => {},
+        onDownloadArtifact: () => {},
+        exportBusy: false,
+      }),
+    );
+    assert(missingHtml.includes('Not provided by engine'));
+
+    const errHtml = renderToStaticMarkup(
+      React.createElement(GeneratedCodeSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        validatorState: { status: 'error', message: 'Network failed.', code: 'ERR', data: null },
+        codeState: { status: 'idle', message: null, code: null, data: null },
+        onRetryValidator: () => {},
+        onLoadCode: () => {},
+        onDownloadArtifact: () => {},
+        exportBusy: false,
+      }),
+    );
+    assert(errHtml.includes('Unable to load Generated Code:'));
+    assert(errHtml.includes('Retry'));
   });
 });
