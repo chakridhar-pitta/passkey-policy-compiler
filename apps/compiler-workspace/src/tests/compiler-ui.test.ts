@@ -93,6 +93,7 @@ transpileComponentModule(path.join('components', 'logs', 'code-tokenizer.ts'));
 transpileComponentModule(path.join('components', 'logs', 'GeneratedCodeSubPanel.tsx'));
 transpileComponentModule(path.join('components', 'logs', 'security-mapper.ts'));
 transpileComponentModule(path.join('components', 'logs', 'SecuritySubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'BlocklistBloomSubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(
@@ -1131,7 +1132,8 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
         onRetry: () => {},
       }),
     );
-    assert(bloomReadyHtml.includes('password, admin'));
+    assert(bloomReadyHtml.includes('password'));
+    assert(bloomReadyHtml.includes('admin'));
     assert(bloomReadyHtml.includes('m=43133 bits (5392 bytes), k=10'));
     assert(bloomReadyHtml.includes('data/breach_corpus.txt'));
     assert(bloomReadyHtml.includes('101, 202'));

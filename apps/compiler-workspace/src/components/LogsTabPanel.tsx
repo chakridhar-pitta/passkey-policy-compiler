@@ -20,15 +20,12 @@ import {
 } from '@/lib/compiler/pipeline-client';
 import { AstIrSubPanel } from './logs/AstIrSubPanel';
 import { AutomataSubPanel } from './logs/AutomataSubPanel';
+import { BlocklistBloomSubPanel } from './logs/BlocklistBloomSubPanel';
 import { GeneratedCodeSubPanel } from './logs/GeneratedCodeSubPanel';
 import { SecuritySubPanel } from './logs/SecuritySubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
-import {
-  BlocklistBloomSubPanel,
-  type StageSlotState,
-  TestResultsSubPanel,
-} from './LogsStageViewers';
+import { type StageSlotState, TestResultsSubPanel } from './LogsStageViewers';
 
 export interface LogsTabPanelProps {
   readonly activeSubTab: LogsSubTabId;

@@ -67,6 +67,9 @@ const generatedCodeSubPanelUrl = transpileModule(
 );
 const securityMapperUrl = transpileModule(path.join('components', 'logs', 'security-mapper.ts'));
 const securitySubPanelUrl = transpileModule(path.join('components', 'logs', 'SecuritySubPanel.tsx'));
+const blocklistBloomSubPanelUrl = transpileModule(
+  path.join('components', 'logs', 'BlocklistBloomSubPanel.tsx'),
+);
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -178,6 +181,9 @@ const { buildSecuritySummary } = (await import(securityMapperUrl)) as {
     findings: Array<{ category: string; severity: string; sourceStage: string }>;
     findingsByCategory: Array<{ category: string; count: number }>;
   };
+};
+const { BlocklistBloomSubPanel } = (await import(blocklistBloomSubPanelUrl)) as {
+  BlocklistBloomSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 const { SecuritySubPanel } = (await import(securitySubPanelUrl)) as {
   SecuritySubPanel: React.ComponentType<Record<string, unknown>>;
@@ -1039,5 +1045,177 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
     assert(attackHtml.includes('Show more'));
     assert(attackHtml.includes('SECURITY_DOWNGRADE'));
     assert(attackHtml.includes('Source stage'));
+  });
+});
+
+describe('BlocklistBloomSubPanel SSR (Step E8)', () => {
+  it('renders empty state when no run is selected', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(BlocklistBloomSubPanel, {
+        selectedRunId: null,
+        validatorState: { status: 'idle', message: null, code: null, data: null },
+        constraintsState: { status: 'idle', message: null, code: null, data: null },
+        latestEvaluate: null,
+        onRetry: () => {},
+      }),
+    );
+    assert(html.includes('No pipeline run selected'));
+  });
+
+  it('caps blocklist chips at 100, skips probe SVG when evaluate is absent, and renders real KPIs', () => {
+    const words = Array.from({ length: 120 }, (_, i) => `word-${String(i).padStart(3, '0')}`);
+    const html = renderToStaticMarkup(
+      React.createElement(BlocklistBloomSubPanel, {
+        selectedRunId: 'run-e8-1',
+        constraintsState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            blacklist: words,
+            minStrength: 'strong',
+          },
+        },
+        validatorState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            artifactId: 'art-e8',
+            bloomManifest: {
+              synthesis_status: 'SUCCESS',
+              bloom_filter: {
+                m_bits: 43133,
+                m_bytes: 5392,
+                k_hash_functions: 10,
+                target_false_positive_probability: 0.001,
+                theoretical_expected_false_positive_probability: 0.000999987,
+                hashing_algorithm: 'FNV1A_DOUBLE_HASH',
+              },
+              exact_verification: {
+                exact_keys_count: 3000,
+                total_embedded_bytes: 53768,
+              },
+              corpus_summary: {
+                status_message: '3000 canonical entries compiled',
+              },
+              leetspeak_analysis: {
+                matching_rule: 'Single-pass substitution map',
+              },
+              provenance: [
+                {
+                  source_id: 'data/breach_corpus.txt',
+                  source_type: 'LOCAL_TEXT',
+                  valid_entry_count: 3000,
+                  status_message: 'Loaded',
+                },
+              ],
+            },
+          },
+        },
+        latestEvaluate: null,
+        onRetry: () => {},
+      }),
+    );
+    assert(html.includes('DSL blocklist words'));
+    assert(html.includes('120'));
+    assert(html.includes('43,133 bits'));
+    assert(html.includes('5,392 bytes'));
+    assert(html.includes('Hash functions (k)'));
+    assert(html.includes('0.001'));
+    assert(html.includes('<code>word-000</code>'));
+    assert(html.includes('<code>word-099</code>'));
+    assert(!html.includes('<code>word-100</code>'));
+    assert(html.includes('Showing 100 of 120 matching (120 total)'));
+    assert(html.includes('Show all (120)'));
+    assert(!html.includes('<svg'));
+    assert(html.includes('How it works:'));
+    assert(html.includes('View raw JSON'));
+    assert(html.includes('data/breach_corpus.txt'));
+    assert(html.includes('Not provided by engine: run a check in the Password Test tab'));
+  });
+
+  it('renders SVG probe-bit fill bar when live evaluate bloomCheck provides probe counts', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(BlocklistBloomSubPanel, {
+        selectedRunId: 'run-e8-2',
+        constraintsState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            blacklist: ['password', 'admin'],
+            minStrength: 'strong',
+          },
+        },
+        validatorState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            artifactId: 'art-e8',
+            bloomManifest: {
+              synthesis_status: 'SUCCESS',
+              bloom_filter: {
+                m_bits: 43133,
+                m_bytes: 5392,
+                k_hash_functions: 10,
+                target_false_positive_probability: 0.001,
+                theoretical_expected_false_positive_probability: 0.001,
+              },
+            },
+          },
+        },
+        latestEvaluate: {
+          runId: 'run-e8-2',
+          policyName: 'Enterprise DSL 2.0',
+          verdict: 'ACCEPT',
+          accepted: true,
+          bloomCheck: {
+            status: 'DEFINITELY_NOT_PRESENT',
+            inBloomFilter: false,
+            inExactTable: false,
+            probeCount: 10,
+            setBitsCount: 6,
+            probeIndices: [101, 202],
+          },
+          dictionary: {
+            blocklistStatus: 'ACTIVE',
+            matchCategory: 'Clean',
+          },
+        },
+        onRetry: () => {},
+      }),
+    );
+    assert(html.includes('<svg'));
+    assert(html.includes('6 / 10 probed bits set (60%)'));
+    assert(html.includes('101, 202'));
+    assert(html.includes('DEFINITELY_NOT_PRESENT'));
+  });
+
+  it('shows Not provided by engine when manifest/constraints are missing and Retry on error', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(BlocklistBloomSubPanel, {
+        selectedRunId: 'run-e8-3',
+        constraintsState: {
+          status: 'error',
+          message: 'Constraints load failed',
+          code: 'HTTP_500',
+          data: null,
+        },
+        validatorState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: { artifactId: 'art-1', bloomManifest: null },
+        },
+        latestEvaluate: null,
+        onRetry: () => {},
+      }),
+    );
+    assert(html.includes('Not provided by engine'));
+    assert(html.includes('Constraints load failed'));
+    assert(html.includes('Retry'));
+    assert(html.includes('Not provided by engine: no Bloom manifest was attached to the validator artifact.'));
   });
 });
