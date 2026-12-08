@@ -91,6 +91,8 @@ transpileComponentModule(path.join('components', 'logs', 'dfa-layout.ts'));
 transpileComponentModule(path.join('components', 'logs', 'AutomataSubPanel.tsx'));
 transpileComponentModule(path.join('components', 'logs', 'code-tokenizer.ts'));
 transpileComponentModule(path.join('components', 'logs', 'GeneratedCodeSubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'security-mapper.ts'));
+transpileComponentModule(path.join('components', 'logs', 'SecuritySubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(

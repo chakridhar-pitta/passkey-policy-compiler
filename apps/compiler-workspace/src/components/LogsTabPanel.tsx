@@ -21,11 +21,11 @@ import {
 import { AstIrSubPanel } from './logs/AstIrSubPanel';
 import { AutomataSubPanel } from './logs/AutomataSubPanel';
 import { GeneratedCodeSubPanel } from './logs/GeneratedCodeSubPanel';
+import { SecuritySubPanel } from './logs/SecuritySubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
 import {
   BlocklistBloomSubPanel,
-  SecuritySubPanel,
   type StageSlotState,
   TestResultsSubPanel,
 } from './LogsStageViewers';

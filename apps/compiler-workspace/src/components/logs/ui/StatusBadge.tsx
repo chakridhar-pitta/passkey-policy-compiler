@@ -15,6 +15,7 @@ const SUCCESS_STATUSES = new Set([
   'ALLOW',
   'FILTER_SYNTHESIZED',
   'COMPILED',
+  'SAFE',
 ]);
 
 const DANGER_STATUSES = new Set([
@@ -26,6 +27,8 @@ const DANGER_STATUSES = new Set([
   'HALTED',
   'ATTACK_BLOCKED',
   'ERROR',
+  'CRITICAL',
+  'HIGH',
 ]);
 
 const WARNING_STATUSES = new Set([
@@ -35,6 +38,7 @@ const WARNING_STATUSES = new Set([
   'WARN',
   'WARNING',
   'PARTIAL',
+  'MEDIUM',
 ]);
 
 const INFO_STATUSES = new Set([
@@ -43,6 +47,7 @@ const INFO_STATUSES = new Set([
   'OBSERVED',
   'INFO',
   'RUNNING',
+  'LOW',
 ]);
 
 export function resolveStatusTone(status: string): StatusTone {

@@ -4,10 +4,8 @@ import { type ReactNode, useState } from 'react';
 import type {
   AstNodeItem,
   AstStagePayload,
-  AuditStagePayload,
   BloomManifestPayload,
   ConstraintsStageResult,
-  GuardStageResult,
   IrStagePayload,
   PipelineEvaluateResponse,
   TestSuiteKind,
@@ -340,6 +338,7 @@ export function IrSubPanel({
 
 export { AutomataSubPanel } from './logs/AutomataSubPanel';
 export { GeneratedCodeSubPanel } from './logs/GeneratedCodeSubPanel';
+export { SecuritySubPanel } from './logs/SecuritySubPanel';
 
 function formatEngineField(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined || value === '') {
@@ -349,211 +348,6 @@ function formatEngineField(value: string | number | boolean | null | undefined):
     return value ? 'Yes' : 'No';
   }
   return String(value);
-}
-
-export function SecuritySubPanel({
-  selectedRunId,
-  guardState,
-  auditState,
-  latestEvaluate,
-  onRetry,
-}: Readonly<{
-  selectedRunId: string | null;
-  guardState: StageSlotState<GuardStageResult>;
-  auditState: StageSlotState<AuditStagePayload>;
-  latestEvaluate: PipelineEvaluateResponse | null;
-  onRetry: () => void;
-}>) {
-  if (!selectedRunId) {
-    return (
-      <div className="card-muted">
-        <p>
-          Select or compile a pipeline run first to inspect the input security guard and static code
-          audit stages.
-        </p>
-      </div>
-    );
-  }
-
-  const guard = guardState.data;
-  const audit = auditState.data;
-  const matchingEvaluate =
-    latestEvaluate && latestEvaluate.runId === selectedRunId ? latestEvaluate : null;
-
-  return (
-    <div className="studio-stack">
-      <div className="card-muted">
-        <h3>Input Guard (Gate #1 — Stage: guard)</h3>
-        {guardState.status === 'loading' ? (
-          <p role="status" aria-busy="true">
-            Loading input guard assessment…
-          </p>
-        ) : guardState.status === 'unavailable' ? (
-          <p>
-            Not provided by engine: {guardState.message ?? 'Guard stage was not recorded for this run.'}
-          </p>
-        ) : guardState.status === 'error' ? (
-          <div className="banner banner-error" role="alert">
-            <p>
-              <strong>Failed to load guard stage:</strong> {guardState.message}
-            </p>
-            <button type="button" className="btn btn-secondary" onClick={onRetry}>
-              Retry
-            </button>
-          </div>
-        ) : guard ? (
-          <dl className="kv-grid">
-            <div>
-              <dt>Decision / Outcome</dt>
-              <dd>
-                <code>{guard.decision ?? (guard.ok ? 'PASS' : 'BLOCK')}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Attack Flagged</dt>
-              <dd>{formatEngineField(guard.isAttack)}</dd>
-            </div>
-            <div>
-              <dt>Category</dt>
-              <dd>
-                <code>{formatEngineField(guard.categoryName)}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Risk Level</dt>
-              <dd>{formatEngineField(guard.riskLevel)}</dd>
-            </div>
-            <div>
-              <dt>Pattern Detected</dt>
-              <dd>{formatEngineField(guard.attackPatternDetected)}</dd>
-            </div>
-            <div>
-              <dt>Mitigation Action</dt>
-              <dd>
-                <code>{formatEngineField(guard.mitigationAction)}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Explanation</dt>
-              <dd>{formatEngineField(guard.explanation)}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p>Not provided by engine.</p>
-        )}
-      </div>
-
-      <div className="card-muted">
-        <h3>Generated Validator Audit (Gate #2 — Stage: audit)</h3>
-        {auditState.status === 'loading' ? (
-          <p role="status" aria-busy="true">
-            Loading Gate #2 security audit…
-          </p>
-        ) : auditState.status === 'unavailable' ? (
-          <p>
-            Not provided by engine:{' '}
-            {auditState.message ?? 'Audit stage did not execute or was not recorded for this run.'}
-          </p>
-        ) : auditState.status === 'error' ? (
-          <div className="banner banner-error" role="alert">
-            <p>
-              <strong>Failed to load audit stage:</strong> {auditState.message}
-            </p>
-            <button type="button" className="btn btn-secondary" onClick={onRetry}>
-              Retry
-            </button>
-          </div>
-        ) : audit ? (
-          <div className="studio-stack">
-            <dl className="kv-grid">
-              <div>
-                <dt>Gate #2 Passed</dt>
-                <dd>{formatEngineField(audit.gate2_passed)}</dd>
-              </div>
-              <div>
-                <dt>Audit Decision</dt>
-                <dd>
-                  <code>{formatEngineField(audit.decision)}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Checks Recorded</dt>
-                <dd>{audit.checklist ? audit.checklist.length : 'Not provided by engine'}</dd>
-              </div>
-            </dl>
-            {audit.checklist && audit.checklist.length > 0 ? (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Invariant</th>
-                      <th>Status</th>
-                      <th>Detail</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audit.checklist.map((item, idx) => (
-                      <tr key={`${idx}-${item.name}`}>
-                        <td>{item.name}</td>
-                        <td>{item.passed ? 'PASS' : 'FAIL'}</td>
-                        <td>{item.detail}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p>Audit checklist details were not provided by engine.</p>
-            )}
-          </div>
-        ) : (
-          <p>Not provided by engine.</p>
-        )}
-      </div>
-
-      <div className="card-muted">
-        <h3>Latest Runtime Evaluation Findings</h3>
-        {matchingEvaluate ? (
-          <div className="studio-stack">
-            <dl className="kv-grid">
-              <div>
-                <dt>Verdict</dt>
-                <dd>
-                  <code>{matchingEvaluate.verdict}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Security Approved</dt>
-                <dd>{formatEngineField(matchingEvaluate.securityApproved)}</dd>
-              </div>
-              <div>
-                <dt>Policy Compliant</dt>
-                <dd>{formatEngineField(matchingEvaluate.policyCompliant)}</dd>
-              </div>
-              <div>
-                <dt>Tier</dt>
-                <dd>{formatEngineField(matchingEvaluate.tier)}</dd>
-              </div>
-            </dl>
-            {matchingEvaluate.criticalFindings && matchingEvaluate.criticalFindings.length > 0 ? (
-              <ul>
-                {matchingEvaluate.criticalFindings.map((finding, idx) => (
-                  <li key={`${idx}-${finding}`}>{finding}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="hint">No critical security findings reported by engine.</p>
-            )}
-          </div>
-        ) : (
-          <p>
-            Not provided by engine: run an evaluation in the Password Test tab to display
-            password-specific security findings for this run.
-          </p>
-        )}
-      </div>
-    </div>
-  );
 }
 
 export function BlocklistBloomSubPanel({

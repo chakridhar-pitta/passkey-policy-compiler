@@ -1828,3 +1828,58 @@ td {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Security Sub-Panel */
+
+.logs-verdict-banner {
+  border-radius: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--logs-border);
+  box-shadow: var(--logs-shadow);
+}
+
+.logs-verdict-success {
+  background: var(--logs-success-soft);
+  border-color: var(--logs-success-border);
+  border-inline-start: 4px solid var(--logs-success);
+}
+
+.logs-verdict-warning {
+  background: var(--logs-warning-soft);
+  border-color: var(--logs-warning-border);
+  border-inline-start: 4px solid var(--logs-warning);
+}
+
+.logs-verdict-danger {
+  background: var(--logs-danger-soft);
+  border-color: var(--logs-danger-border);
+  border-inline-start: 4px solid var(--logs-danger);
+}
+
+.logs-verdict-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.logs-verdict-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.logs-verdict-title {
+  font-size: 15px;
+  color: var(--logs-text);
+}
+
+.logs-verdict-detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--logs-text-muted);
+}
+
+.logs-sec-chart {
+  display: block;
+  max-inline-size: 100%;
+}

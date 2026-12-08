@@ -65,6 +65,8 @@ const codeTokenizerUrl = transpileModule(path.join('components', 'logs', 'code-t
 const generatedCodeSubPanelUrl = transpileModule(
   path.join('components', 'logs', 'GeneratedCodeSubPanel.tsx'),
 );
+const securityMapperUrl = transpileModule(path.join('components', 'logs', 'security-mapper.ts'));
+const securitySubPanelUrl = transpileModule(path.join('components', 'logs', 'SecuritySubPanel.tsx'));
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -162,6 +164,23 @@ const { formatCodeByteSize, tokenizeCodeLines } = (await import(codeTokenizerUrl
 };
 const { GeneratedCodeSubPanel } = (await import(generatedCodeSubPanelUrl)) as {
   GeneratedCodeSubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const { buildSecuritySummary } = (await import(securityMapperUrl)) as {
+  buildSecuritySummary: (input: {
+    guard: unknown;
+    audit: unknown;
+    evaluate: unknown;
+  }) => {
+    verdictTone: string;
+    verdictStatus: string;
+    detectionsCount: number;
+    highestRiskLabel: string | null;
+    findings: Array<{ category: string; severity: string; sourceStage: string }>;
+    findingsByCategory: Array<{ category: string; count: number }>;
+  };
+};
+const { SecuritySubPanel } = (await import(securitySubPanelUrl)) as {
+  SecuritySubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -894,5 +913,131 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
     );
     assert(errHtml.includes('Unable to load Generated Code:'));
     assert(errHtml.includes('Retry'));
+  });
+
+  it('maps real guard, audit, and evaluate payloads without inventing scores', () => {
+    const cleanSummary = buildSecuritySummary({
+      guard: { isAttack: false, categoryName: 'BENIGN_SAFE', riskLevel: 'SAFE', ok: true, decision: 'PASS' },
+      audit: {
+        gate2_passed: true,
+        decision: 'APPROVE',
+        checklist: [{ name: 'Input bounded', passed: true, detail: '4096-byte limit' }],
+      },
+      evaluate: null,
+    });
+    assert.equal(cleanSummary.verdictTone, 'success');
+    assert.equal(cleanSummary.verdictStatus, 'APPROVE');
+    assert.equal(cleanSummary.detectionsCount, 0);
+    assert.equal(cleanSummary.highestRiskLabel, 'SAFE');
+    assert.equal(cleanSummary.findings.length, 0);
+    assert.equal(cleanSummary.findingsByCategory.length, 0);
+
+    const attackSummary = buildSecuritySummary({
+      guard: {
+        isAttack: true,
+        categoryName: 'PROMPT_INJECTION',
+        riskLevel: 'CRITICAL',
+        attackPatternDetected: 'ignore previous instructions',
+        explanation: 'Prompt override attempted.',
+        ok: false,
+        decision: 'BLOCK',
+      },
+      audit: {
+        gate2_passed: false,
+        decision: 'REJECT',
+        checklist: [{ name: 'No hardcoded secrets', passed: false, detail: 'Secret literal found' }],
+      },
+      evaluate: {
+        runId: 'r1',
+        policyName: 'P',
+        verdict: 'REJECT',
+        accepted: false,
+        criticalFindings: ['Compromised password'],
+      },
+    });
+    assert.equal(attackSummary.verdictTone, 'danger');
+    assert.equal(attackSummary.detectionsCount, 3);
+    assert.equal(attackSummary.highestRiskLabel, 'CRITICAL');
+    assert.equal(attackSummary.findingsByCategory.length, 3);
+
+    const partialSummary = buildSecuritySummary({
+      guard: { isAttack: false, categoryName: 'BENIGN_SAFE', riskLevel: 'SAFE', ok: true, decision: 'PASS' },
+      audit: null,
+      evaluate: null,
+    });
+    assert.equal(partialSummary.verdictTone, 'warning');
+  });
+
+  it('renders SecuritySubPanel verdict banner, KPIs, Findings by category SVG chart, filter chips, Show more, EmptyState, and RawJsonDrawer', () => {
+    const cleanHtml = renderToStaticMarkup(
+      React.createElement(SecuritySubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        guardState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            isAttack: false,
+            categoryName: 'BENIGN_SAFE',
+            riskLevel: 'SAFE',
+            mitigationAction: 'ALLOW_COMPILATION',
+            ok: true,
+            decision: 'PASS',
+          },
+        },
+        auditState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            gate2_passed: true,
+            decision: 'APPROVE',
+            checklist: [{ name: 'Input bounded', passed: true, detail: '4096-byte limit enforced' }],
+          },
+        },
+        latestEvaluate: null,
+        onRetry: () => {},
+      }),
+    );
+    assert(cleanHtml.includes('Dual Security Gates Approved'));
+    assert(cleanHtml.includes('logs-verdict-success'));
+    assert(cleanHtml.includes('No findings'));
+    assert(!cleanHtml.includes('Findings by category'));
+    assert(cleanHtml.includes('View raw JSON'));
+
+    const longDetail = 'Detected adversarial directive attempting to bypass length checks and disable security enforcement across compiled output.';
+    const attackHtml = renderToStaticMarkup(
+      React.createElement(SecuritySubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        guardState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            isAttack: true,
+            categoryName: 'SECURITY_DOWNGRADE',
+            riskLevel: 'CRITICAL',
+            attackPatternDetected: longDetail,
+            mitigationAction: 'BLOCK_COMPILATION',
+            ok: false,
+            decision: 'BLOCK',
+          },
+        },
+        auditState: {
+          status: 'unavailable',
+          message: 'Halted at guard.',
+          code: 'STAGE_NOT_FOUND',
+          data: null,
+        },
+        latestEvaluate: null,
+        onRetry: () => {},
+      }),
+    );
+    assert(attackHtml.includes('logs-verdict-danger'));
+    assert(attackHtml.includes('Findings by category'));
+    assert(attackHtml.includes('CRITICAL (1)'));
+    assert(attackHtml.includes('Show more'));
+    assert(attackHtml.includes('SECURITY_DOWNGRADE'));
+    assert(attackHtml.includes('Source stage'));
   });
 });
