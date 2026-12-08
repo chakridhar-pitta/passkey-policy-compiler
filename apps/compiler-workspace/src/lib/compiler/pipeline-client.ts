@@ -519,6 +519,7 @@ export interface PipelineRunSummaryItem {
   readonly blockedAt: string | null;
   readonly hitlRequired: boolean;
   readonly metrics?: Readonly<Record<string, unknown>>;
+  readonly durationsMs?: Readonly<Record<string, number>>;
   readonly createdAt: string;
   readonly completedAt?: string;
 }

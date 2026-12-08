@@ -47,15 +47,18 @@ function transpileComponentModule(relFile: string): string {
   source = source
     .replaceAll("from '@/lib/", `from '${pathToFileURL(path.join(srcRoot, 'lib')).href}/`)
     .replaceAll("from '@/db/", `from '${pathToFileURL(path.join(srcRoot, 'db')).href}/`)
-    .replaceAll("from './AttackSimulatorTabPanel'", "from './AttackSimulatorTabPanel.mjs'")
-    .replaceAll("from './BenchmarkTabPanel'", "from './BenchmarkTabPanel.mjs'")
-    .replaceAll("from './CompilerTabPanel'", "from './CompilerTabPanel.mjs'")
-    .replaceAll("from './LogsStageViewers'", "from './LogsStageViewers.mjs'")
-    .replaceAll("from './LogsTabPanel'", "from './LogsTabPanel.mjs'")
-    .replaceAll("from './PasswordTestTabPanel'", "from './PasswordTestTabPanel.mjs'")
-    .replaceAll("from './RunHistorySection'", "from './RunHistorySection.mjs'")
-    .replace(/(from\s+['"][^'"]+\/lib\/[^'"]+)(['"])/g, '$1.ts$2')
-    .replace(/(from\s+['"][^'"]+\/db\/[^'"]+)(['"])/g, '$1.ts$2');
+    .replaceAll("from './ui'", "from './ui/index.mjs'")
+    .replace(/(from\s+['"]\.\.?\/[^'"]+)(['"])/g, (match, spec: string, quote: string) => {
+      if (spec.endsWith('.mjs') || spec.endsWith('.ts') || spec.endsWith('.json')) {
+        return match;
+      }
+      if (spec.includes('/lib/') || spec.includes('/db/')) {
+        return `${spec}.ts${quote}`;
+      }
+      return `${spec}.mjs${quote}`;
+    })
+    .replace(/(from\s+['"]file:\/\/[^'"]+\/lib\/[^'"]+)(['"])/g, '$1.ts$2')
+    .replace(/(from\s+['"]file:\/\/[^'"]+\/db\/[^'"]+)(['"])/g, '$1.ts$2');
 
   const out = ts.transpileModule(source, {
     compilerOptions: {
@@ -64,11 +67,21 @@ function transpileComponentModule(relFile: string): string {
       jsx: ts.JsxEmit.ReactJSX,
     },
   });
-  const outName = path.basename(relFile, '.tsx') + '.mjs';
-  const outPath = path.join(tempTsxDir, outName);
+  const outPath = path.join(tempTsxDir, relFile.replace(/\.tsx?$/, '.mjs'));
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, out.outputText, 'utf8');
   return pathToFileURL(outPath).href;
 }
+
+transpileComponentModule(path.join('components', 'logs', 'ui', 'StatusBadge.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'SectionCard.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'KpiTile.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'EmptyState.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'ErrorState.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'LoadingSkeleton.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'RawJsonDrawer.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'ui', 'index.ts'));
+transpileComponentModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(

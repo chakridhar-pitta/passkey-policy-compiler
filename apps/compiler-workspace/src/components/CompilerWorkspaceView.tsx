@@ -872,6 +872,22 @@ export function CompilerWorkspaceView({
         <LogsTabPanel
           activeSubTab={activeLogsSubTab}
           selectedRunId={selectedRunId}
+          selectedRunSummary={
+            (selectedRunId ? recentRuns.find((r) => r.runId === selectedRunId) : null) ??
+            (selectedRunId && compileResult?.runId === selectedRunId
+              ? {
+                  runId: compileResult.runId,
+                  policyName,
+                  policyId: compileResult.policyId ?? null,
+                  artifactId: compileResult.artifact?.id ?? null,
+                  ok: compileResult.ok,
+                  blockedAt: compileResult.blockedAt ?? null,
+                  hitlRequired: compileResult.hitlRequired,
+                  durationsMs: compileResult.durationsMs,
+                  createdAt: new Date().toISOString(),
+                }
+              : null)
+          }
           recentRuns={recentRuns}
           runsLoading={runsLoading}
           telemetryState={getRunSlot<readonly PipelineTelemetryItem[]>('telemetry')}

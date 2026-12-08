@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import type { PipelineRunSummaryItem, PipelineTelemetryItem } from '../lib/compiler/pipeline-client.ts';
+
+const nextDir = path.resolve(process.cwd(), '.next');
+fs.mkdirSync(nextDir, { recursive: true });
+const tempDir = fs.mkdtempSync(path.join(nextDir, 'logs-ui-test-'));
+const srcRoot = path.resolve(process.cwd(), 'src');
+
+function transpileModule(relFile: string): string {
+  const absSource = path.join(srcRoot, relFile);
+  let source = fs.readFileSync(absSource, 'utf8');
+  source = source
+    .replaceAll("from '@/lib/", `from '${pathToFileURL(path.join(srcRoot, 'lib')).href}/`)
+    .replaceAll("from '@/db/", `from '${pathToFileURL(path.join(srcRoot, 'db')).href}/`)
+    .replaceAll("from './ui'", "from './ui/index.mjs'")
+    .replace(/(from\s+['"]\.\.?\/[^'"]+)(['"])/g, (match, spec: string, quote: string) => {
+      if (spec.endsWith('.mjs') || spec.endsWith('.ts') || spec.endsWith('.json')) {
+        return match;
+      }
+      if (spec.includes('/lib/') || spec.includes('/db/')) {
+        return `${spec}.ts${quote}`;
+      }
+      return `${spec}.mjs${quote}`;
+    })
+    .replace(/(from\s+['"]file:\/\/[^'"]+\/lib\/[^'"]+)(['"])/g, '$1.ts$2');
+
+  const out = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2023,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  });
+  const outPath = path.join(tempDir, relFile.replace(/\.tsx?$/, '.mjs'));
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, out.outputText, 'utf8');
+  return pathToFileURL(outPath).href;
+}
+
+transpileModule(path.join('components', 'LogsStageViewers.tsx'));
+const statusBadgeUrl = transpileModule(path.join('components', 'logs', 'ui', 'StatusBadge.tsx'));
+const sectionCardUrl = transpileModule(path.join('components', 'logs', 'ui', 'SectionCard.tsx'));
+const kpiTileUrl = transpileModule(path.join('components', 'logs', 'ui', 'KpiTile.tsx'));
+const emptyStateUrl = transpileModule(path.join('components', 'logs', 'ui', 'EmptyState.tsx'));
+const errorStateUrl = transpileModule(path.join('components', 'logs', 'ui', 'ErrorState.tsx'));
+const loadingSkeletonUrl = transpileModule(
+  path.join('components', 'logs', 'ui', 'LoadingSkeleton.tsx'),
+);
+const rawJsonDrawerUrl = transpileModule(path.join('components', 'logs', 'ui', 'RawJsonDrawer.tsx'));
+transpileModule(path.join('components', 'logs', 'ui', 'index.ts'));
+const telemetrySubPanelUrl = transpileModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
+
+const { StatusBadge } = (await import(statusBadgeUrl)) as {
+  StatusBadge: React.ComponentType<Record<string, unknown>>;
+};
+const { SectionCard } = (await import(sectionCardUrl)) as {
+  SectionCard: React.ComponentType<Record<string, unknown>>;
+};
+const { KpiTile } = (await import(kpiTileUrl)) as {
+  KpiTile: React.ComponentType<Record<string, unknown>>;
+};
+const { EmptyState } = (await import(emptyStateUrl)) as {
+  EmptyState: React.ComponentType<Record<string, unknown>>;
+};
+const { ErrorState } = (await import(errorStateUrl)) as {
+  ErrorState: React.ComponentType<Record<string, unknown>>;
+};
+const { LoadingSkeleton } = (await import(loadingSkeletonUrl)) as {
+  LoadingSkeleton: React.ComponentType<Record<string, unknown>>;
+};
+const { RawJsonDrawer } = (await import(rawJsonDrawerUrl)) as {
+  RawJsonDrawer: React.ComponentType<Record<string, unknown>>;
+};
+const { TelemetrySubPanel } = (await import(telemetrySubPanelUrl)) as {
+  TelemetrySubPanel: React.ComponentType<Record<string, unknown>>;
+};
+
+const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
+  {
+    agentId: 'AGENT-00-INPUT-GUARD',
+    stage: 'OBSERVE',
+    observation: 'Scanning policy stream.',
+    decision: 'Policy adheres to baseline specification',
+    actionTaken: 'FORWARD_TO_LEXER',
+    evidence: 'None - Policy adheres to secure DSL specification',
+    confidence: 0.99,
+    resultStatus: 'CLEAN_POLICY',
+    timestamp: '2026-12-08 17:11:22.541',
+  },
+  {
+    agentId: 'AGENT-01-LEXER',
+    stage: 'DECIDE',
+    observation: 'All tokens conform.',
+    decision: 'Pass token stream to Parser Agent.',
+    actionTaken: 'APPROVE_TOKEN_STREAM',
+    evidence: '100% lexical match across 40 tokens.',
+    confidence: 1,
+    resultStatus: 'PASS',
+    timestamp: '2026-12-08 17:11:22.544',
+  },
+  {
+    agentId: 'AGENT-02-SYNTAX',
+    stage: 'VERIFY',
+    observation: 'Checking AST completeness.',
+    decision: 'Typed AST verified and sealed.',
+    actionTaken: 'VERIFY_AST',
+    evidence: 'Valid typed nodes: 11',
+    confidence: 1,
+    resultStatus: 'VERIFIED',
+    timestamp: '2026-12-08 17:11:22.545',
+  },
+  {
+    agentId: 'AGENT-03-SEMANTIC',
+    stage: 'DECIDE',
+    observation: 'Constraint satisfiability verified.',
+    decision: 'Approve verified constraints.',
+    actionTaken: 'APPROVE_CONSTRAINTS',
+    evidence: 'All bounds satisfied: [minLen=12, maxLen=32]',
+    confidence: 1,
+    resultStatus: 'PASS',
+    timestamp: '2026-12-08 17:11:22.546',
+  },
+  {
+    agentId: 'AGENT-04-POLICY-IR',
+    stage: 'DECIDE',
+    observation: 'Synthesized Hopcroft Minimized DFA.',
+    decision: 'Execute IR dead-rule elimination and formal automata synthesis passes across policy AST.',
+    actionTaken: 'EXECUTE_IR_OPTIMIZATION',
+    evidence:
+      'Nodes reduced from 11 to 11 | DFA Automata: NFA=580, Raw DFA=389, Min DFA=388 (0% reduction) with semantic equivalence verified.',
+    confidence: 1,
+    resultStatus: 'OPTIMIZE',
+    timestamp: '2026-12-08 17:11:22.619',
+  },
+  {
+    agentId: 'AGENT-05-BREACH-FILTER-SYNTHESIZER',
+    stage: 'SYNTHESIZE',
+    observation: 'Synthesized Bloom filter.',
+    decision: 'Embed static bit array.',
+    actionTaken: 'EMIT_STATIC_BLOOM_RODATA',
+    evidence: 'Theoretical expected FPR = 0.001000, Exact verification entries = 3000',
+    confidence: 1,
+    resultStatus: 'FILTER_SYNTHESIZED',
+    timestamp: '2026-12-08 17:11:22.705',
+  },
+  {
+    agentId: 'AGENT-06-VALIDATION',
+    stage: 'VERIFY',
+    observation: 'Comparing expected test oracle results.',
+    decision: 'Test failures detected.',
+    actionTaken: 'VERIFY_RUNTIME_ORACLE',
+    evidence: 'Line 10: 25 total assertions executed.',
+    confidence: 0,
+    resultStatus: 'FAILED',
+    timestamp: '2026-12-08 17:11:22.861',
+  },
+];
+
+const SAMPLE_RUN: PipelineRunSummaryItem = {
+  runId: '11111111-1111-4111-8111-111111111111',
+  policyName: 'Enterprise DSL 2.0',
+  ok: false,
+  blockedAt: 'test',
+  hitlRequired: false,
+  durationsMs: {
+    guard: 7,
+    lex: 1,
+    parse: 1,
+    semantic: 1,
+    ir: 81,
+    codegen: 81,
+    audit: 75,
+    test: 77,
+    total: 324,
+  },
+  createdAt: '2026-12-08T17:11:22.000Z',
+};
+
+describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
+  after(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('renders StatusBadge variants with semantic tone classes and dot', () => {
+    const cases: Array<[string, string]> = [
+      ['ACCEPT', 'logs-badge-success'],
+      ['PASS', 'logs-badge-success'],
+      ['REJECT', 'logs-badge-danger'],
+      ['FAIL', 'logs-badge-danger'],
+      ['NEEDS_HUMAN', 'logs-badge-warning'],
+      ['OBSERVED', 'logs-badge-info'],
+      ['SKIPPED', 'logs-badge-neutral'],
+    ];
+
+    for (const [status, expectedClass] of cases) {
+      const html = renderToStaticMarkup(React.createElement(StatusBadge, { status }));
+      assert(html.includes(expectedClass), `Expected ${expectedClass} for ${status}`);
+      assert(html.includes('logs-badge-dot'));
+      assert(html.includes(status));
+    }
+  });
+
+  it('renders SectionCard, KpiTile, EmptyState, ErrorState, LoadingSkeleton, and RawJsonDrawer', () => {
+    const cardHtml = renderToStaticMarkup(
+      React.createElement(
+        SectionCard,
+        {
+          title: 'Stage Summary',
+          subtitle: 'Read-only metrics',
+          actions: React.createElement('button', { type: 'button' }, 'Export'),
+        },
+        React.createElement('p', null, 'Card body'),
+      ),
+    );
+    assert(cardHtml.includes('Stage Summary'));
+    assert(cardHtml.includes('Read-only metrics'));
+    assert(cardHtml.includes('Export'));
+    assert(cardHtml.includes('Card body'));
+
+    const kpiHtml = renderToStaticMarkup(
+      React.createElement(KpiTile, {
+        label: 'Total Pipeline Time',
+        value: '324 ms',
+        status: 'PASS',
+        hint: '8 timed stages',
+        accent: 'info',
+      }),
+    );
+    assert(kpiHtml.includes('Total Pipeline Time'));
+    assert(kpiHtml.includes('324 ms'));
+    assert(kpiHtml.includes('logs-badge-success'));
+    assert(kpiHtml.includes('8 timed stages'));
+
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(EmptyState, {
+        title: 'Nothing selected',
+        description: 'Pick a run to inspect.',
+      }),
+    );
+    assert(emptyHtml.includes('Nothing selected'));
+    assert(emptyHtml.includes('Pick a run to inspect.'));
+
+    const errorHtml = renderToStaticMarkup(
+      React.createElement(ErrorState, {
+        title: 'Load failed:',
+        message: 'Timeout reached',
+        onRetry: () => {},
+      }),
+    );
+    assert(errorHtml.includes('role="alert"'));
+    assert(errorHtml.includes('Load failed:'));
+    assert(errorHtml.includes('Timeout reached'));
+    assert(errorHtml.includes('Retry'));
+
+    const skelHtml = renderToStaticMarkup(
+      React.createElement(LoadingSkeleton, { label: 'Loading stage data…', rows: 3 }),
+    );
+    assert(skelHtml.includes('aria-busy="true"'));
+    assert(skelHtml.includes('Loading stage data…'));
+
+    const collapsedDrawerHtml = renderToStaticMarkup(
+      React.createElement(RawJsonDrawer, { data: { ok: true } }),
+    );
+    assert(collapsedDrawerHtml.includes('View raw JSON'));
+    assert(collapsedDrawerHtml.includes('Copy JSON'));
+    assert(collapsedDrawerHtml.includes('aria-expanded="false"'));
+    assert(collapsedDrawerHtml.includes('hidden=""'));
+
+    const openDrawerHtml = renderToStaticMarkup(
+      React.createElement(RawJsonDrawer, { data: { agentId: 'AGENT-00' }, defaultOpen: true }),
+    );
+    assert(openDrawerHtml.includes('aria-expanded="true"'));
+    assert(openDrawerHtml.includes('AGENT-00'));
+  });
+
+  it('renders TelemetrySubPanel with 4 KPI tiles, Agent 0..7 SVG timeline, diagnostics table, and RawJsonDrawer', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TelemetrySubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        selectedRun: SAMPLE_RUN,
+        telemetryState: {
+          status: 'ready',
+          data: REAL_TELEMETRY_SAMPLE,
+          message: null,
+          code: null,
+        },
+        onRetry: () => {},
+      }),
+    );
+
+    // 4 KPI tiles using real fields
+    assert(html.includes('Overall Result'));
+    assert(html.includes('Total Pipeline Time'));
+    assert(html.includes('324 ms'));
+    assert(html.includes('Agents Run'));
+    assert(html.includes('7 / 8'));
+    assert(html.includes('Issues / Flags'));
+
+    // Horizontal timeline for Agents 0..7 with SVG bar and SKIPPED for Agent 7
+    for (let i = 0; i <= 7; i += 1) {
+      assert(html.includes(`Agent ${i}`), `Missing timeline step Agent ${i}`);
+    }
+    assert(html.includes('AGENT-00-INPUT-GUARD'));
+    assert(html.includes('AGENT-07-SECURITY-AUDIT'));
+    assert(html.includes('SKIPPED'));
+    assert(html.includes('<svg'));
+    assert(html.includes('Not provided by engine'));
+
+    // Diagnostics table with all 6 columns, filter chips, search, Show more, and RawJsonDrawer
+    for (const col of ['Agent', 'Phase', 'Decision', 'Action', 'Evidence', 'Status']) {
+      assert(html.includes(`scope="col">${col}</th>`), `Missing column ${col}`);
+    }
+    assert(html.includes('All (7)'));
+    assert(html.includes('Issues only (1)'));
+    assert(html.includes('Show more'));
+    assert(html.includes('Line 10'));
+    assert(html.includes('View raw JSON'));
+  });
+
+  it('renders "Not provided by engine" when run summary durations are absent', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TelemetrySubPanel, {
+        selectedRunId: '22222222-2222-4222-8222-222222222222',
+        selectedRun: null,
+        telemetryState: {
+          status: 'ready',
+          data: [REAL_TELEMETRY_SAMPLE[0]!],
+          message: null,
+          code: null,
+        },
+        onRetry: () => {},
+      }),
+    );
+
+    assert(html.includes('Total Pipeline Time'));
+    assert(html.includes('Not provided by engine'));
+    assert(html.includes('1 / 8'));
+    assert(html.includes('Issues only (0)'));
+  });
+});

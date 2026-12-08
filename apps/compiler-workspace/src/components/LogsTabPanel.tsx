@@ -10,7 +10,6 @@ import {
   type IrStagePayload,
   LOGS_SUB_TABS,
   type LogsSubTabId,
-  parseLineColumnInfo,
   type PipelineEvaluateResponse,
   type PipelineRunSummaryItem,
   type PipelineTelemetryItem,
@@ -19,6 +18,7 @@ import {
   type TokensStagePayload,
   type ValidatorStagePayload,
 } from '@/lib/compiler/pipeline-client';
+import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import {
   AstTreeSubPanel,
   AutomataSubPanel,
@@ -34,6 +34,7 @@ import {
 export interface LogsTabPanelProps {
   readonly activeSubTab: LogsSubTabId;
   readonly selectedRunId: string | null;
+  readonly selectedRunSummary?: PipelineRunSummaryItem | null | undefined;
   readonly recentRuns: readonly PipelineRunSummaryItem[];
   readonly runsLoading: boolean;
   readonly telemetryState: StageSlotState<readonly PipelineTelemetryItem[]>;
@@ -62,18 +63,10 @@ export interface LogsTabPanelProps {
   readonly onDownloadArtifact: (artifactId: string) => void;
 }
 
-const DIAGNOSTIC_STATUS_SET = new Set([
-  'BLOCK',
-  'REJECT',
-  'FAILED',
-  'HALTED',
-  'ATTACK_BLOCKED',
-  'NEEDS_HUMAN',
-]);
-
 export function LogsTabPanel({
   activeSubTab,
   selectedRunId,
+  selectedRunSummary,
   recentRuns,
   runsLoading,
   telemetryState,
@@ -102,10 +95,9 @@ export function LogsTabPanel({
   onDownloadArtifact,
 }: Readonly<LogsTabPanelProps>) {
   const activeDef = LOGS_SUB_TABS.find((t) => t.id === activeSubTab) ?? LOGS_SUB_TABS[0]!;
-  const telemetryItems = telemetryState.data ?? [];
-  const diagnosticItems = telemetryItems.filter((item) =>
-    DIAGNOSTIC_STATUS_SET.has(item.resultStatus),
-  );
+  const resolvedSelectedRun =
+    selectedRunSummary ??
+    (selectedRunId ? (recentRuns.find((r) => r.runId === selectedRunId) ?? null) : null);
   const activeLoading =
     (activeSubTab === 'telemetry-diagnostics' && telemetryState.status === 'loading') ||
     (activeSubTab === 'tokens' && tokensState.status === 'loading') ||
@@ -195,121 +187,13 @@ export function LogsTabPanel({
           id="subpanel-telemetry-diagnostics"
           role="tabpanel"
           aria-labelledby="subtab-telemetry-diagnostics"
-          className="studio-stack"
         >
-          {!selectedRunId && telemetryState.status !== 'loading' ? (
-            <div className="card-muted">
-              <p>
-                No pipeline run selected yet. Compile a policy in the <strong>Compiler</strong> tab
-                or choose a saved run above to fetch its telemetry and diagnostics.
-              </p>
-            </div>
-          ) : null}
-
-          {telemetryState.status === 'loading' ? (
-            <div className="card-muted" role="status" aria-busy="true">
-              <p>
-                Loading telemetry and diagnostics for run <code>{selectedRunId}</code>…
-              </p>
-            </div>
-          ) : null}
-
-          {telemetryState.status === 'unavailable' ? (
-            <div className="card-muted">
-              <h3>Telemetry/Diagnostics Unavailable</h3>
-              <p>{telemetryState.message ?? 'No telemetry stored for this run.'}</p>
-            </div>
-          ) : null}
-
-          {telemetryState.status === 'error' ? (
-            <div className="banner banner-error" role="alert">
-              <p>
-                <strong>Telemetry load failed:</strong> {telemetryState.message}
-              </p>
-              {selectedRunId ? (
-                <div className="actions-row">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => void onRefreshActiveSubTab()}
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {selectedRunId && telemetryState.status === 'ready' && telemetryItems.length === 0 ? (
-            <div className="card-muted">
-              <p>
-                No telemetry records were stored for run <code>{selectedRunId}</code>.
-              </p>
-            </div>
-          ) : null}
-
-          {telemetryState.status === 'ready' && telemetryItems.length > 0 ? (
-            <div className="studio-stack">
-              <div className="card-muted">
-                <h3>Diagnostics Highlights ({diagnosticItems.length})</h3>
-                {diagnosticItems.length === 0 ? (
-                  <p>No blocked or failed agent diagnostics for this run.</p>
-                ) : (
-                  <ul className="error-list">
-                    {diagnosticItems.map((diag, idx) => {
-                      const loc = parseLineColumnInfo(`${diag.observation} ${diag.evidence}`);
-                      return (
-                        <li key={`${diag.agentId}-${diag.stage}-${idx}`}>
-                          <span className="pill">{diag.resultStatus}</span>{' '}
-                          {loc.line !== null ? (
-                            <span className="pill">
-                              Line {loc.line}
-                              {loc.col !== null ? `:${loc.col}` : ''}
-                            </span>
-                          ) : null}{' '}
-                          <code>{diag.agentId}</code> ({diag.stage}):{' '}
-                          {diag.evidence || diag.observation}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Agent</th>
-                      <th scope="col">Phase</th>
-                      <th scope="col">Decision</th>
-                      <th scope="col">Action</th>
-                      <th scope="col">Evidence</th>
-                      <th scope="col">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {telemetryItems.map((item, idx) => (
-                      <tr key={`${item.agentId}-${item.stage}-${idx}`}>
-                        <td>
-                          <code>{item.agentId}</code>
-                        </td>
-                        <td>{item.stage}</td>
-                        <td>{item.decision}</td>
-                        <td>
-                          <code>{item.actionTaken}</code>
-                        </td>
-                        <td>{item.evidence || item.observation}</td>
-                        <td>
-                          <span className="pill">{item.resultStatus}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : null}
+          <TelemetrySubPanel
+            selectedRunId={selectedRunId}
+            selectedRun={resolvedSelectedRun}
+            telemetryState={telemetryState}
+            onRetry={() => void onRefreshActiveSubTab()}
+          />
         </div>
       ) : activeSubTab === 'tokens' ? (
         <div id="subpanel-tokens" role="tabpanel" aria-labelledby="subtab-tokens">
