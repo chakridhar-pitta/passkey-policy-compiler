@@ -1992,3 +1992,114 @@ td {
   line-height: 1.5;
   color: var(--logs-text);
 }
+
+/* Test Results Sub-Panel */
+
+.logs-test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.logs-test-runner-meta {
+  display: grid;
+  gap: 10px;
+}
+
+.logs-test-callout {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--logs-warning-soft);
+  border: 1px solid var(--logs-warning-border);
+  font-size: 13px;
+  color: var(--logs-text);
+}
+
+.logs-test-charts-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 1fr;
+  align-items: center;
+}
+
+@media (min-width: 860px) {
+  .logs-test-charts-grid {
+    grid-template-columns: minmax(220px, auto) 1fr;
+  }
+}
+
+.logs-test-donut-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.logs-test-donut-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.logs-test-legend {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--logs-text);
+}
+
+.logs-test-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logs-legend-dot {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.logs-legend-dot-pass {
+  background: var(--logs-success);
+}
+
+.logs-legend-dot-fail {
+  background: var(--logs-danger);
+}
+
+.logs-test-cat-list {
+  display: grid;
+  gap: 10px;
+}
+
+.logs-test-cat-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.logs-test-cat-name {
+  font-size: 13px;
+  color: var(--logs-text);
+  overflow-wrap: anywhere;
+}
+
+.logs-test-cat-svg {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 220px;
+}
+
+.logs-test-cat-count {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--logs-text-muted);
+}

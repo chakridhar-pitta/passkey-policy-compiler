@@ -24,8 +24,9 @@ import { BlocklistBloomSubPanel } from './logs/BlocklistBloomSubPanel';
 import { GeneratedCodeSubPanel } from './logs/GeneratedCodeSubPanel';
 import { SecuritySubPanel } from './logs/SecuritySubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
+import { TestResultsSubPanel } from './logs/TestResultsSubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
-import { type StageSlotState, TestResultsSubPanel } from './LogsStageViewers';
+import { type StageSlotState } from './LogsStageViewers';
 
 export interface LogsTabPanelProps {
   readonly activeSubTab: LogsSubTabId;

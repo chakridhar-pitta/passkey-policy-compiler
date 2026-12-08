@@ -94,6 +94,8 @@ transpileComponentModule(path.join('components', 'logs', 'GeneratedCodeSubPanel.
 transpileComponentModule(path.join('components', 'logs', 'security-mapper.ts'));
 transpileComponentModule(path.join('components', 'logs', 'SecuritySubPanel.tsx'));
 transpileComponentModule(path.join('components', 'logs', 'BlocklistBloomSubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'test-results-mapper.ts'));
+transpileComponentModule(path.join('components', 'logs', 'TestResultsSubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(

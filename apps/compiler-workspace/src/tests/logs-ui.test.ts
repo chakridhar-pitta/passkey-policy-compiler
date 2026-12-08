@@ -70,6 +70,12 @@ const securitySubPanelUrl = transpileModule(path.join('components', 'logs', 'Sec
 const blocklistBloomSubPanelUrl = transpileModule(
   path.join('components', 'logs', 'BlocklistBloomSubPanel.tsx'),
 );
+const testResultsMapperUrl = transpileModule(
+  path.join('components', 'logs', 'test-results-mapper.ts'),
+);
+const testResultsSubPanelUrl = transpileModule(
+  path.join('components', 'logs', 'TestResultsSubPanel.tsx'),
+);
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -187,6 +193,29 @@ const { BlocklistBloomSubPanel } = (await import(blocklistBloomSubPanelUrl)) as 
 };
 const { SecuritySubPanel } = (await import(securitySubPanelUrl)) as {
   SecuritySubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const { buildTestResultsChartData, extractMaskedCaseInput, maskCaseDescription } = (await import(
+  testResultsMapperUrl
+)) as {
+  extractMaskedCaseInput: (tc: Record<string, unknown>) => string;
+  maskCaseDescription: (description: string | undefined) => string;
+  buildTestResultsChartData: (
+    payload: unknown,
+    selectedSuite: 'curated' | 'stress',
+  ) => {
+    isStress: boolean;
+    honestSuiteLabel: string;
+    totalCases: number;
+    matchedCount: number;
+    mismatchCount: number;
+    passRate: number;
+    passPct: number;
+    failPct: number;
+    categories: Array<{ category: string; total: number; passed: number; failed: number }>;
+  } | null;
+};
+const { TestResultsSubPanel } = (await import(testResultsSubPanelUrl)) as {
+  TestResultsSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -1217,5 +1246,233 @@ describe('BlocklistBloomSubPanel SSR (Step E8)', () => {
     assert(html.includes('Constraints load failed'));
     assert(html.includes('Retry'));
     assert(html.includes('Not provided by engine: no Bloom manifest was attached to the validator artifact.'));
+  });
+});
+
+describe('test-results-mapper unit tests (Step E9)', () => {
+  it('masks quoted sample password literals in inputs and descriptions', () => {
+    const masked = extractMaskedCaseInput({
+      id: 'CUR-003',
+      category: 'Length Bounds',
+      description: "Eight characters below minLength 12 ('K9#mX2!q')",
+      expectedOutcome: 'REJECT',
+      actualVerdict: 'REJECT',
+      matched: true,
+      durationMs: 0.04,
+    });
+    assert(!masked.includes('K9#mX2!q'));
+    assert(masked.includes('K9') && masked.includes('q (8)'));
+
+    const maskedDesc = maskCaseDescription("Empty string ('')");
+    assert(maskedDesc.includes('(empty string)'));
+
+    assert.equal(
+      extractMaskedCaseInput({
+        id: 'MIN-1',
+        category: 'Length',
+        expectedOutcome: 'ACCEPT',
+        actualVerdict: 'ACCEPT',
+        matched: true,
+        durationMs: 0.01,
+      }),
+      'Not provided by engine',
+    );
+  });
+
+  it('aggregates donut percentages and per-category stacked counts from stress 71/100 data', () => {
+    const chart = buildTestResultsChartData(
+      {
+        suite: 'stress',
+        suiteLabel: 'stress / known gaps',
+        totalCases: 100,
+        matchedCount: 71,
+        mismatchCount: 29,
+        passRate: 71,
+        acceptedCount: 25,
+        rejectedCount: 75,
+        durationMs: 65,
+        cases: [
+          {
+            id: 'TC-PWD-001',
+            category: 'Complexity',
+            expectedOutcome: 'ACCEPT',
+            actualVerdict: 'ACCEPT',
+            matched: true,
+            durationMs: 0.2,
+          },
+          {
+            id: 'TC-PWD-033',
+            category: 'Encoding',
+            expectedOutcome: 'WARN',
+            actualVerdict: 'REJECT',
+            matched: false,
+            durationMs: 0.1,
+          },
+          {
+            id: 'TC-PWD-034',
+            category: 'Encoding',
+            expectedOutcome: 'ACCEPT',
+            actualVerdict: 'ACCEPT',
+            matched: true,
+            durationMs: 0.1,
+          },
+        ],
+      },
+      'stress',
+    );
+    assert(chart !== null);
+    assert.equal(chart.isStress, true);
+    assert.equal(chart.honestSuiteLabel, 'Stress / known gaps');
+    assert.equal(chart.passPct, 71);
+    assert.equal(chart.failPct, 29);
+    assert.equal(chart.categories.length, 2);
+    assert.deepEqual(chart.categories[1], {
+      category: 'Encoding',
+      total: 2,
+      passed: 1,
+      failed: 1,
+      passRate: 50,
+    });
+  });
+});
+
+describe('TestResultsSubPanel SSR (Step E9)', () => {
+  it('renders empty state when no run is selected', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TestResultsSubPanel, {
+        selectedRunId: null,
+        selectedSuite: 'curated',
+        running: false,
+        runError: null,
+        stageState: { status: 'idle', message: null, code: null, data: null },
+        onSelectSuite: () => {},
+        onRunSuite: () => {},
+        onRetryStage: () => {},
+      }),
+    );
+    assert(html.includes('No pipeline run selected'));
+  });
+
+  it('renders 72/72 curated KPIs, donut SVG, category bars, 25-row pagination, and masked inputs', () => {
+    const cases = Array.from({ length: 72 }, (_, idx) => ({
+      id: `CUR-${String(idx + 1).padStart(3, '0')}`,
+      category: idx < 36 ? 'Length Bounds' : 'Require Digit',
+      description: `Test vector ${idx + 1} ('K9#mX2!q')`,
+      expectedOutcome: 'REJECT',
+      actualVerdict: 'REJECT',
+      matched: true,
+      durationMs: 0.03,
+      reasons: ['minLength violated'],
+    }));
+    const html = renderToStaticMarkup(
+      React.createElement(TestResultsSubPanel, {
+        selectedRunId: 'run-e9-1',
+        selectedSuite: 'curated',
+        running: false,
+        runError: null,
+        stageState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            suite: 'curated',
+            suiteLabel: 'curated',
+            totalCases: 72,
+            matchedCount: 72,
+            mismatchCount: 0,
+            passRate: 100,
+            acceptedCount: 29,
+            rejectedCount: 43,
+            durationMs: 42,
+            cases,
+          },
+        },
+        onSelectSuite: () => {},
+        onRunSuite: () => {},
+        onRetryStage: () => {},
+      }),
+    );
+    assert(html.includes('id="test-suite-selector"'));
+    assert(html.includes('72/72 (100%)'));
+    assert(html.includes('Total cases'));
+    assert(html.includes('Pass rate'));
+    assert(html.includes('<svg'));
+    assert(html.includes('Length Bounds'));
+    assert(html.includes('Require Digit'));
+    assert(html.includes('All (72)'));
+    assert(html.includes('Failed only (0)'));
+    assert(html.includes('Page 1 of 3'));
+    assert(html.includes('CUR-001'));
+    assert(html.includes('CUR-025'));
+    assert(!html.includes('<code>CUR-026</code>'));
+    assert(!html.includes("('K9#mX2!q')"));
+    assert(html.includes('View raw JSON'));
+  });
+
+  it('keeps honest Stress / known gaps label with real 71/100 and error/empty states', () => {
+    const stressHtml = renderToStaticMarkup(
+      React.createElement(TestResultsSubPanel, {
+        selectedRunId: 'run-e9-2',
+        selectedSuite: 'stress',
+        running: false,
+        runError: null,
+        stageState: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            suite: 'stress',
+            suiteLabel: 'stress / known gaps',
+            totalCases: 100,
+            matchedCount: 71,
+            mismatchCount: 29,
+            passRate: 71,
+            acceptedCount: 25,
+            rejectedCount: 75,
+            durationMs: 65,
+            cases: [
+              {
+                id: 'TC-PWD-033',
+                category: 'Encoding',
+                expectedOutcome: 'WARN',
+                actualVerdict: 'REJECT',
+                matched: false,
+                durationMs: 0.05,
+                reasons: ['Unsupported WARN tier'],
+              },
+            ],
+          },
+        },
+        onSelectSuite: () => {},
+        onRunSuite: () => {},
+        onRetryStage: () => {},
+      }),
+    );
+    assert(stressHtml.includes('Stress / known gaps'));
+    assert(stressHtml.includes('71/100 (71%)'));
+    assert(stressHtml.includes('Failed only (29)'));
+    assert(stressHtml.includes('TC-PWD-033'));
+    assert(stressHtml.includes('FAIL'));
+
+    const errorHtml = renderToStaticMarkup(
+      React.createElement(TestResultsSubPanel, {
+        selectedRunId: 'run-e9-3',
+        selectedSuite: 'curated',
+        running: false,
+        runError: 'Runner failed',
+        stageState: {
+          status: 'error',
+          message: 'Stage load error',
+          code: 'HTTP_500',
+          data: null,
+        },
+        onSelectSuite: () => {},
+        onRunSuite: () => {},
+        onRetryStage: () => {},
+      }),
+    );
+    assert(errorHtml.includes('Runner failed'));
+    assert(errorHtml.includes('Stage load error'));
+    assert(errorHtml.includes('Retry'));
   });
 });
