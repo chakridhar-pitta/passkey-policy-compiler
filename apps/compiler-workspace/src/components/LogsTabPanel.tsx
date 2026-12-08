@@ -19,6 +19,7 @@ import {
   type ValidatorStagePayload,
 } from '@/lib/compiler/pipeline-client';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
+import { TokensSubPanel } from './logs/TokensSubPanel';
 import {
   AstTreeSubPanel,
   AutomataSubPanel,
@@ -28,7 +29,6 @@ import {
   SecuritySubPanel,
   type StageSlotState,
   TestResultsSubPanel,
-  TokensSubPanel,
 } from './LogsStageViewers';
 
 export interface LogsTabPanelProps {

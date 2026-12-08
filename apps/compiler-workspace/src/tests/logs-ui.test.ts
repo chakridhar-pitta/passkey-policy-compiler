@@ -56,6 +56,7 @@ const loadingSkeletonUrl = transpileModule(
 const rawJsonDrawerUrl = transpileModule(path.join('components', 'logs', 'ui', 'RawJsonDrawer.tsx'));
 transpileModule(path.join('components', 'logs', 'ui', 'index.ts'));
 const telemetrySubPanelUrl = transpileModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
+const tokensSubPanelUrl = transpileModule(path.join('components', 'logs', 'TokensSubPanel.tsx'));
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -80,6 +81,9 @@ const { RawJsonDrawer } = (await import(rawJsonDrawerUrl)) as {
 };
 const { TelemetrySubPanel } = (await import(telemetrySubPanelUrl)) as {
   TelemetrySubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const { TokensSubPanel } = (await import(tokensSubPanelUrl)) as {
+  TokensSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -343,5 +347,98 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
     assert(html.includes('Not provided by engine'));
     assert(html.includes('1 / 8'));
     assert(html.includes('Issues only (0)'));
+  });
+
+  it('renders TokensSubPanel summary strip, pastel token stream, legend, collapsed Details table, and RawJsonDrawer', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TokensSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        state: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            count: 6,
+            ok: true,
+            decision: 'PROCEED',
+            items: [
+              { type: 'Identifier', lexeme: 'minLength', line: 1, col: 1 },
+              { type: 'Number', lexeme: '12', line: 1, col: 11 },
+              { type: 'Newline', lexeme: '\\n', line: 1, col: 13 },
+              { type: 'Identifier', lexeme: 'blacklist', line: 2, col: 1 },
+              { type: 'String', lexeme: 'password', line: 2, col: 11 },
+              { type: 'End', lexeme: '', line: 2, col: 21 },
+            ],
+          },
+        },
+        onRetry: () => {},
+      }),
+    );
+
+    assert(html.includes('Total tokens:'));
+    assert(html.includes('Identifier: 2'));
+    assert(html.includes('Number: 1'));
+    assert(html.includes('String: 1'));
+    assert(html.includes('Newline: 1'));
+    assert(html.includes('End: 1'));
+    assert(html.includes('Hide Newline tokens'));
+    assert(html.includes('logs-token-type-identifier'));
+    assert(html.includes('logs-token-type-number'));
+    assert(html.includes('logs-token-type-string'));
+    assert(html.includes('data-tooltip="Identifier · Line 1:1"'));
+    assert(html.includes('Legend'));
+    assert(html.includes('Details (6)'));
+    assert(html.includes('aria-expanded="false"'));
+    assert(html.includes('Line:Col'));
+    assert(html.includes('View raw JSON'));
+  });
+
+  it('caps TokensSubPanel stream at 200 tokens with Show all button and renders empty/error states', () => {
+    const manyTokens = Array.from({ length: 205 }, (_, i) => ({
+      type: 'Identifier',
+      lexeme: `tok_${i}`,
+      line: i + 1,
+      col: 1,
+    }));
+
+    const largeHtml = renderToStaticMarkup(
+      React.createElement(TokensSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        state: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: { count: 205, ok: true, decision: 'PROCEED', items: manyTokens },
+        },
+        onRetry: () => {},
+      }),
+    );
+    assert(largeHtml.includes('Show all (205)'));
+    const streamSlice = largeHtml.slice(
+      largeHtml.indexOf('logs-token-stream'),
+      largeHtml.indexOf('logs-token-legend'),
+    );
+    assert(streamSlice.includes('tok_199'));
+    assert(!streamSlice.includes('tok_204'));
+
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(TokensSubPanel, {
+        selectedRunId: null,
+        state: { status: 'idle', data: null, message: null, code: null },
+        onRetry: () => {},
+      }),
+    );
+    assert(emptyHtml.includes('No pipeline run selected'));
+
+    const errHtml = renderToStaticMarkup(
+      React.createElement(TokensSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        state: { status: 'error', data: null, message: 'Stage read failed.', code: 'ERR' },
+        onRetry: () => {},
+      }),
+    );
+    assert(errHtml.includes('Unable to load Tokens:'));
+    assert(errHtml.includes('Stage read failed.'));
+    assert(errHtml.includes('Retry'));
   });
 });

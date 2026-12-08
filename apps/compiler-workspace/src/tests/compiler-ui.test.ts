@@ -82,6 +82,7 @@ transpileComponentModule(path.join('components', 'logs', 'ui', 'LoadingSkeleton.
 transpileComponentModule(path.join('components', 'logs', 'ui', 'RawJsonDrawer.tsx'));
 transpileComponentModule(path.join('components', 'logs', 'ui', 'index.ts'));
 transpileComponentModule(path.join('components', 'logs', 'TelemetrySubPanel.tsx'));
+transpileComponentModule(path.join('components', 'logs', 'TokensSubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(

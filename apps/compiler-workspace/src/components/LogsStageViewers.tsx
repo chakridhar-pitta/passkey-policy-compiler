@@ -14,7 +14,6 @@ import type {
   PipelineEvaluateResponse,
   TestSuiteKind,
   TestSuiteStagePayload,
-  TokensStagePayload,
   ValidatorStagePayload,
 } from '@/lib/compiler/pipeline-client';
 
@@ -89,85 +88,7 @@ export function StageStateBoundary({
   return <>{children}</>;
 }
 
-export function TokensSubPanel({
-  selectedRunId,
-  state,
-  onRetry,
-}: Readonly<{
-  selectedRunId: string | null;
-  state: StageSlotState<TokensStagePayload>;
-  onRetry: () => void;
-}>) {
-  const [hideNewlines, setHideNewlines] = useState(false);
-  const items = state.data?.items ?? [];
-  const visibleItems = hideNewlines ? items.filter((t) => t.type !== 'Newline') : items;
-
-  return (
-    <StageStateBoundary
-      title="Tokens"
-      selectedRunId={selectedRunId}
-      state={state}
-      onRetry={onRetry}
-    >
-      {state.data ? (
-        <div className="studio-stack">
-          <div className="card-muted">
-            <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
-              <div>
-                <strong>Total tokens:</strong> <code>{state.data.count}</code> &middot;{' '}
-                <strong>Decision:</strong>{' '}
-                <span className="pill">{state.data.decision ?? (state.data.ok ? 'PROCEED' : 'BLOCK')}</span>
-              </div>
-              <label className="checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={hideNewlines}
-                  onChange={(e) => setHideNewlines(e.target.checked)}
-                />
-                <span>Hide Newline tokens</span>
-              </label>
-            </div>
-          </div>
-
-          {visibleItems.length === 0 ? (
-            <div className="card-muted">
-              <p>No tokens recorded for this stage.</p>
-            </div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Lexeme</th>
-                    <th scope="col">Line</th>
-                    <th scope="col">Col</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleItems.map((tok, idx) => (
-                    <tr key={`${tok.line}-${tok.col}-${idx}`}>
-                      <td>{idx + 1}</td>
-                      <td>
-                        <span className="pill">{tok.type}</span>
-                      </td>
-                      <td>
-                        <code>{tok.lexeme}</code>
-                      </td>
-                      <td>{tok.line}</td>
-                      <td>{tok.col}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      ) : null}
-    </StageStateBoundary>
-  );
-}
+export { TokensSubPanel } from './logs/TokensSubPanel';
 
 function getAstNodeLeaves(node: AstNodeItem): Array<{ readonly key: string; readonly value: string }> {
   const leaves: Array<{ key: string; value: string }> = [];
