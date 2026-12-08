@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
   --bg-muted: #f1f5f9;
@@ -23,33 +24,6 @@
   --warning-border: #b45309;
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-canvas: #020617;
-    --bg-surface: #0f172a;
-    --bg-muted: #1e293b;
-    --text-strong: #f8fafc;
-    --text-body: #e2e8f0;
-    --text-muted: #94a3b8;
-    --border-subtle: #334155;
-    --border-strong: #94a3b8;
-    --accent: #818cf8;
-    --accent-hover: #a5b4fc;
-    --accent-fg: #020617;
-    --accent-soft: #1e1b4b;
-    --focus-ring: #818cf8;
-    --error-bg: #450a0a;
-    --error-fg: #fecaca;
-    --error-border: #fca5a5;
-    --success-bg: #022c22;
-    --success-fg: #6ee7b7;
-    --success-border: #6ee7b7;
-    --warning-bg: #451a03;
-    --warning-fg: #fcd34d;
-    --warning-border: #fcd34d;
-  }
 }
 
 *,
@@ -136,6 +110,10 @@ body {
   padding-block: 1.75rem 2.75rem;
   display: grid;
   gap: 1.25rem;
+}
+
+.workspace-main > * {
+  min-inline-size: 0;
 }
 
 .grid-2 {
@@ -553,6 +531,16 @@ td {
   padding: 16px;
   display: grid;
   gap: 16px;
+  min-inline-size: 0;
+}
+
+.logs-kit > *,
+.logs-card,
+.logs-card-body,
+.logs-drawer,
+.logs-drawer-body,
+.logs-ast-ir-grid > * {
+  min-inline-size: 0;
 }
 
 .logs-kit :where(button, input, select, [tabindex]):focus-visible {
@@ -967,6 +955,7 @@ td {
 
 .logs-timeline-scroll {
   overflow-x: auto;
+  max-inline-size: 100%;
   padding-block-end: 4px;
 }
 
@@ -1114,6 +1103,7 @@ td {
 
 .logs-table-wrap {
   overflow: auto;
+  max-inline-size: 100%;
   max-block-size: 30rem;
   border: 1px solid var(--logs-border);
   border-radius: 8px;
@@ -1446,6 +1436,7 @@ td {
 .logs-ast-canvas {
   position: relative;
   overflow: auto;
+  max-inline-size: 100%;
   min-block-size: 280px;
   max-block-size: 460px;
   border: 1px solid var(--logs-border);

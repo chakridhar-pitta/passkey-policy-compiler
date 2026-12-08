@@ -49,6 +49,17 @@ Wait for `Stack ready (4/4 healthy)`, then open `https://app.localtest.me/regist
 
 ---
 
+## Logs Tour
+
+Visual tour of the 4 redesigned light-enterprise Logs sub-tabs (captured at `1280px` from a live compiled DSL 2.0 run):
+
+1. **Telemetry/Diagnostics** (`docs/screenshots/logs-telemetry.png`): Displays the 4 summary KPI tiles, sequential Agent `0–7` execution timeline, `All` / `Issues only` filter chips, diagnostic text search, expandable evidence (`Show more`), and raw JSON drawer.
+2. **Tokens** (`docs/screenshots/logs-tokens.png`): Shows the summary strip with per-type pastel counts, ordered token stream chips with `Line:Col` hover/focus tooltips, token legend, and collapsed `Details` table with type filter.
+3. **AST & IR** (`docs/screenshots/logs-ast-ir.png`): Pairs the custom SVG tidy Syntax Tree (pan/zoom, subtree collapse, node search, `Graph | Outline` toggle, SVG/PNG/JSON export, `Node details` card) beside grouped canonical IR constraint tables and `Raw IR JSON`.
+4. **Automata** (`docs/screenshots/logs-automata.png`): Renders real DFA/NFA KPIs, curved-arrow SVG DFA state diagram (with 40-state focus mode and state selector on large 394-state policies), collapsed `Transition table` (25-row pagination + search), and raw JSON drawer.
+
+---
+
 ## Known Gaps (Honest System Boundaries)
 
 - **`ACCEPT`/`REJECT` Only:** The C++ engine emits binary `ACCEPT` or `REJECT` verdicts on password evaluation; there is no intermediate `WARN` tier.
