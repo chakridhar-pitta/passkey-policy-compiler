@@ -59,6 +59,8 @@ const telemetrySubPanelUrl = transpileModule(path.join('components', 'logs', 'Te
 const tokensSubPanelUrl = transpileModule(path.join('components', 'logs', 'TokensSubPanel.tsx'));
 const astTreeLayoutUrl = transpileModule(path.join('components', 'logs', 'ast-tree-layout.ts'));
 const astIrSubPanelUrl = transpileModule(path.join('components', 'logs', 'AstIrSubPanel.tsx'));
+const dfaLayoutUrl = transpileModule(path.join('components', 'logs', 'dfa-layout.ts'));
+const automataSubPanelUrl = transpileModule(path.join('components', 'logs', 'AutomataSubPanel.tsx'));
 
 const { StatusBadge } = (await import(statusBadgeUrl)) as {
   StatusBadge: React.ComponentType<Record<string, unknown>>;
@@ -114,6 +116,38 @@ const {
 };
 const { AstIrSubPanel } = (await import(astIrSubPanelUrl)) as {
   AstIrSubPanel: React.ComponentType<Record<string, unknown>>;
+};
+const {
+  buildTransitionTableRows,
+  formatSymbolClassLabel,
+  layoutDfaDiagram,
+  MAX_VISIBLE_DFA_STATES,
+  summarizeDfaMetrics,
+} = (await import(dfaLayoutUrl)) as {
+  formatSymbolClassLabel: (codes: readonly number[]) => string;
+  summarizeDfaMetrics: (payload: unknown) => {
+    dfaStates: number;
+    explicitTransitionsCount: number;
+    alphabetSize: number;
+    acceptingStatesCount: number;
+    nfaStateCount: number | null;
+  };
+  buildTransitionTableRows: (states: unknown[]) => Array<{ stateId: number; symbolClass: string; nextStateId: number }>;
+  layoutDfaDiagram: (
+    dfa: unknown,
+    focusStateId?: number,
+    maxVisibleStates?: number,
+  ) => {
+    nodes: Array<{ id: number; isStart: boolean; isAccepting: boolean }>;
+    edges: Array<{ id: string; isSelfLoop: boolean; symbolClass: string }>;
+    totalStates: number;
+    visibleStateCount: number;
+    isFocusMode: boolean;
+  };
+  MAX_VISIBLE_DFA_STATES: number;
+};
+const { AutomataSubPanel } = (await import(automataSubPanelUrl)) as {
+  AutomataSubPanel: React.ComponentType<Record<string, unknown>>;
 };
 
 const REAL_TELEMETRY_SAMPLE: readonly PipelineTelemetryItem[] = [
@@ -590,5 +624,130 @@ describe('Logs Design Kit & Redesigned Telemetry Tab (SSR)', () => {
     assert(html.includes('Pattern Restrictions'));
     assert(html.includes('Security &amp; Blocklist'));
     assert(html.includes('Raw IR JSON'));
+  });
+
+  it('groups real DFA symbol classes, lays out self-loops, and caps big DFAs to 40 states in focus mode', () => {
+    const lowerCodes = Array.from({ length: 26 }, (_, i) => 97 + i);
+    const digitCodes = Array.from({ length: 10 }, (_, i) => 48 + i);
+    assert.equal(formatSymbolClassLabel(lowerCodes), 'a-z');
+    assert.equal(formatSymbolClassLabel([...lowerCodes, ...digitCodes]), 'a-z, 0-9');
+    assert.equal(formatSymbolClassLabel([65, 66]), 'A, B');
+
+    const smallDfaPayload = {
+      metrics: { nfaStateCount: 12, rawDfaStateCount: 4, minDfaStateCount: 3, compressionRatio: 0.25 },
+      dfa: {
+        startState: 0,
+        stateCount: 3,
+        acceptingStates: [0, 1],
+        rejectStates: [2],
+        states: [
+          { id: 0, isAccepting: true, isRejectState: false, defaultTransition: 0, transitions: lowerCodes.map((c) => [c, 1] as const) },
+          { id: 1, isAccepting: true, isRejectState: false, defaultTransition: 1, transitions: [[32, 2]] },
+          { id: 2, isAccepting: false, isRejectState: true, defaultTransition: 2, transitions: [] },
+        ],
+      },
+    };
+    const summary = summarizeDfaMetrics(smallDfaPayload);
+    assert.equal(summary.dfaStates, 3);
+    assert.equal(summary.explicitTransitionsCount, 27);
+    assert.equal(summary.alphabetSize, 27);
+    assert.equal(summary.acceptingStatesCount, 2);
+    assert.equal(summary.nfaStateCount, 12);
+
+    const smallLayout = layoutDfaDiagram(smallDfaPayload.dfa);
+    assert.equal(smallLayout.isFocusMode, false);
+    assert.equal(smallLayout.visibleStateCount, 3);
+    assert(smallLayout.edges.some((e) => e.symbolClass === 'a-z'));
+    assert(smallLayout.edges.some((e) => e.isSelfLoop));
+
+    const rows = buildTransitionTableRows(smallDfaPayload.dfa.states);
+    assert(rows.some((r) => r.stateId === 0 && r.symbolClass === 'a-z' && r.nextStateId === 1));
+
+    // Big DFA (> 40 states) triggers focus mode capped at MAX_VISIBLE_DFA_STATES (40)
+    const bigStates = Array.from({ length: 65 }, (_, id) => ({
+      id,
+      isAccepting: id < 64,
+      isRejectState: id === 64,
+      defaultTransition: 0,
+      transitions: id === 0 ? Array.from({ length: 50 }, (__, k) => [33 + k, k + 1] as const) : [[65, Math.min(64, id + 1)]],
+    }));
+    const bigLayout = layoutDfaDiagram(
+      {
+        startState: 0,
+        stateCount: 65,
+        acceptingStates: bigStates.slice(0, 64).map((s) => s.id),
+        rejectStates: [64],
+        states: bigStates,
+      },
+      0,
+      MAX_VISIBLE_DFA_STATES,
+    );
+    assert.equal(bigLayout.isFocusMode, true);
+    assert.equal(bigLayout.totalStates, 65);
+    assert.equal(bigLayout.visibleStateCount, 40);
+  });
+
+  it('renders AutomataSubPanel KPIs, SVG DFA diagram, big-DFA focus note, transition table, RawJsonDrawer, and empty state', () => {
+    const bigStates = Array.from({ length: 45 }, (_, id) => ({
+      id,
+      isAccepting: id !== 44,
+      isRejectState: id === 44,
+      defaultTransition: 0,
+      transitions:
+        id === 0
+          ? Array.from({ length: 44 }, (__, k) => [33 + k, k + 1] as const)
+          : [[65, (id + 1) % 45]],
+    }));
+
+    const html = renderToStaticMarkup(
+      React.createElement(AutomataSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        automataRef: {
+          available: true,
+          fetchUrl: `/compiler/api/pipeline/runs/${SAMPLE_RUN.runId}/stages/automata`,
+          metrics: { nfaStateCount: 90, rawDfaStateCount: 48, minDfaStateCount: 45, compressionRatio: 0.5 },
+        },
+        state: {
+          status: 'ready',
+          message: null,
+          code: null,
+          data: {
+            metrics: { nfaStateCount: 90, rawDfaStateCount: 48, minDfaStateCount: 45, compressionRatio: 0.5 },
+            dfa: {
+              startState: 0,
+              stateCount: 45,
+              rawDfaStateCount: 48,
+              acceptingStates: bigStates.slice(0, 44).map((s) => s.id),
+              rejectStates: [44],
+              states: bigStates,
+            },
+          },
+        },
+        onRetry: () => {},
+      }),
+    );
+
+    assert(html.includes('DFA States'));
+    assert(html.includes('Transitions'));
+    assert(html.includes('Alphabet Size'));
+    assert(html.includes('Accepting States'));
+    assert(html.includes('NFA States'));
+    assert(html.includes('DFA State Diagram'));
+    assert(html.includes('Showing 40 of 45 states'));
+    assert(html.includes('Focus state'));
+    assert(html.includes('Export SVG'));
+    assert(html.includes('Transition table'));
+    assert(html.includes('Symbol class'));
+    assert(html.includes('View raw JSON'));
+
+    const missingHtml = renderToStaticMarkup(
+      React.createElement(AutomataSubPanel, {
+        selectedRunId: SAMPLE_RUN.runId,
+        automataRef: null,
+        state: { status: 'ready', message: null, code: null, data: {} },
+        onRetry: () => {},
+      }),
+    );
+    assert(missingHtml.includes('Not provided by engine'));
   });
 });

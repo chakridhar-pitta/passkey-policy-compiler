@@ -19,10 +19,10 @@ import {
   type ValidatorStagePayload,
 } from '@/lib/compiler/pipeline-client';
 import { AstIrSubPanel } from './logs/AstIrSubPanel';
+import { AutomataSubPanel } from './logs/AutomataSubPanel';
 import { TelemetrySubPanel } from './logs/TelemetrySubPanel';
 import { TokensSubPanel } from './logs/TokensSubPanel';
 import {
-  AutomataSubPanel,
   BlocklistBloomSubPanel,
   GeneratedCodeSubPanel,
   SecuritySubPanel,

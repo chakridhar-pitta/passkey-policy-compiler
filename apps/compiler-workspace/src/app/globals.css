@@ -1681,3 +1681,48 @@ td {
   color: var(--logs-text-muted);
   font-size: 12px;
 }
+
+/* Automata DFA Sub-Panel */
+
+.logs-dfa-kpi-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 560px) {
+  .logs-dfa-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .logs-dfa-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .logs-dfa-kpi-grid.logs-dfa-kpi-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.logs-dfa-focus-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logs-dfa-focus-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--logs-text-muted);
+}
+
+.logs-dfa-focus-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--logs-accent-soft);
+  border: 1px solid var(--logs-accent-border);
+  color: var(--logs-accent-text);
+  font-size: 13px;
+}

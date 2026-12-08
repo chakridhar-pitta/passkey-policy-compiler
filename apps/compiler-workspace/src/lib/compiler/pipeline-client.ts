@@ -455,7 +455,11 @@ export interface AutomataDfaState {
   readonly id: number;
   readonly isAccepting?: boolean;
   readonly isRejectState?: boolean;
-  readonly transitions?: Readonly<Record<string, number>> | readonly number[];
+  readonly defaultTransition?: number;
+  readonly transitions?:
+    | Readonly<Record<string, number>>
+    | readonly (readonly [number, number])[]
+    | readonly number[];
 }
 
 export interface AutomataStagePayload {

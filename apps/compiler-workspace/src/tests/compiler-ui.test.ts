@@ -87,6 +87,8 @@ transpileComponentModule(path.join('components', 'logs', 'ast-tree-layout.ts'));
 const astIrSubPanelUrl = transpileComponentModule(
   path.join('components', 'logs', 'AstIrSubPanel.tsx'),
 );
+transpileComponentModule(path.join('components', 'logs', 'dfa-layout.ts'));
+transpileComponentModule(path.join('components', 'logs', 'AutomataSubPanel.tsx'));
 
 const compilerTabUrl = transpileComponentModule(path.join('components', 'CompilerTabPanel.tsx'));
 const passwordTestTabUrl = transpileComponentModule(
@@ -641,9 +643,11 @@ describe('Compiler Studio UI Components & Stage Viewers', () => {
         onRetry: () => {},
       }),
     );
-    assert(automataHtml.includes('586 / 395 / 394'));
-    assert(automataHtml.includes('Hopcroft minimization'));
-    assert(automataHtml.includes('REJECT / TRAP'));
+    assert(automataHtml.includes('DFA States'));
+    assert(automataHtml.includes('NFA States'));
+    assert(automataHtml.includes('586'));
+    assert(automataHtml.includes('Transition table'));
+    assert(automataHtml.includes('View raw JSON'));
 
     // Generated code ready (read-only + copy) and STEP_UP_REQUIRED unavailable
     const codeHtml = renderToStaticMarkup(
